@@ -497,9 +497,9 @@ class AscentDB:
                                           user_id=user_id, include_shared=include_shared,
                                           user_ids=user_ids)
         rows = self._con.execute(
-            f"""SELECT DISTINCT strftime('%Y', datetime(
-                   COALESCE(creation_time_override_s, creation_time_s), 'unixepoch'
-               )) AS y
+            f"""SELECT DISTINCT strftime('%Y',
+                   {self._local_dt("COALESCE(creation_time_override_s, creation_time_s)")}
+               ) AS y
                FROM activities
                {where}
                {"AND" if where else "WHERE"} creation_time_s IS NOT NULL
@@ -914,11 +914,12 @@ class AscentDB:
         if base_where:
             where += " AND creation_time_s IS NOT NULL"
 
+        ldt = self._local_dt()
         rows = self._con.execute(
             f"""SELECT
-                    strftime('%Y-%m', datetime(creation_time_s,'unixepoch')) AS month,
+                    strftime('%Y-%m', {ldt}) AS month,
                     COUNT(*)            AS count,
-                    COUNT(DISTINCT date(datetime(creation_time_s,'unixepoch'))) AS active_days,
+                    COUNT(DISTINCT date({ldt})) AS active_days,
                     SUM(distance_mi)    AS dist_mi,
                     SUM(src_total_climb) AS climb_ft,
                     SUM(src_moving_time_s) AS moving_s,
@@ -960,10 +961,7 @@ class AscentDB:
             where += " AND creation_time_s IS NOT NULL"
         # Bucket by the activity's own local time, not UTC — a Sunday-evening ride
         # in UTC-8 is already Monday in UTC and would land in the wrong week.
-        # Offsets outside the valid ±14h range are treated as unknown (0).
-        local_dt = ("datetime(creation_time_s + CASE WHEN seconds_from_gmt_at_sync"
-                    " BETWEEN -50400 AND 50400 THEN seconds_from_gmt_at_sync ELSE 0 END,"
-                    " 'unixepoch')")
+        local_dt = self._local_dt()
 
         if month:
             # Filter by the activity's actual date falling in the month.
@@ -1012,9 +1010,10 @@ class AscentDB:
     def _daily_totals_raw(self, user_id: int, d_start: str, d_end: str,
                           activity_types: Optional[list] = None) -> dict:
         type_frag, type_params = self._type_filter_sql(activity_types)
+        ldt = self._local_dt()
         rows = self._con.execute(f"""
             SELECT
-                date(datetime(creation_time_s,'unixepoch')) AS day,
+                date({ldt}) AS day,
                 COUNT(*)               AS count,
                 SUM(distance_mi)       AS dist_mi,
                 SUM(src_total_climb)   AS climb_ft,
@@ -1024,7 +1023,7 @@ class AscentDB:
                 AVG(CASE WHEN src_avg_heartrate > 0 THEN src_avg_heartrate END) AS avg_hr
             FROM activities
             WHERE user_id = ?
-              AND date(datetime(creation_time_s,'unixepoch')) BETWEEN ? AND ?
+              AND date({ldt}) BETWEEN ? AND ?
               {"AND " + type_frag if type_frag else ""}
             GROUP BY day
             ORDER BY day ASC
@@ -1083,19 +1082,16 @@ class AscentDB:
             "strava_activity_id != ''",
         ]
         params: list = [user_id]
+        ldt = self._local_dt()
         if year:
-            where_parts.append(
-                "strftime('%Y', datetime(creation_time_s,'unixepoch')) = ?"
-            )
+            where_parts.append(f"strftime('%Y', {ldt}) = ?")
             params.append(str(year))
         if month:
-            where_parts.append(
-                f"strftime('%m', datetime(creation_time_s,'unixepoch')) = '{month:02d}'"
-            )
+            where_parts.append(f"strftime('%m', {ldt}) = '{month:02d}'")
         if week_start:
             from datetime import date, timedelta
             week_end = (date.fromisoformat(week_start) + timedelta(days=6)).isoformat()
-            where_parts.append("date(datetime(creation_time_s,'unixepoch')) BETWEEN ? AND ?")
+            where_parts.append(f"date({ldt}) BETWEEN ? AND ?")
             params.extend([week_start, week_end])
         type_frag, type_params = self._type_filter_sql(activity_types)
         if type_frag:
@@ -1127,19 +1123,16 @@ class AscentDB:
             "p.active_time_delta_s < 60",   # exclude gaps/pauses
         ]
         params: list = [user_id]
+        ldt = self._local_dt("a.creation_time_s", "a.seconds_from_gmt_at_sync")
         if year:
-            where_parts.append(
-                "strftime('%Y', datetime(a.creation_time_s,'unixepoch')) = ?"
-            )
+            where_parts.append(f"strftime('%Y', {ldt}) = ?")
             params.append(str(year))
         if month:
-            where_parts.append(
-                f"strftime('%m', datetime(a.creation_time_s,'unixepoch')) = '{month:02d}'"
-            )
+            where_parts.append(f"strftime('%m', {ldt}) = '{month:02d}'")
         if week_start:
             from datetime import date, timedelta
             week_end = (date.fromisoformat(week_start) + timedelta(days=6)).isoformat()
-            where_parts.append("date(datetime(a.creation_time_s,'unixepoch')) BETWEEN ? AND ?")
+            where_parts.append(f"date({ldt}) BETWEEN ? AND ?")
             params.extend([week_start, week_end])
         type_frag, type_params = self._type_filter_sql(activity_types, alias="a")
         if type_frag:
@@ -1216,25 +1209,18 @@ class AscentDB:
         where_parts: list = ["user_id = ?"]
         params: list = [user_id]
 
+        ldt = self._local_dt()
         if week_start:
             from datetime import date, timedelta
             week_end = (date.fromisoformat(week_start) + timedelta(days=6)).isoformat()
-            where_parts.append(
-                "date(datetime(creation_time_s,'unixepoch')) BETWEEN ? AND ?"
-            )
+            where_parts.append(f"date({ldt}) BETWEEN ? AND ?")
             params.extend([week_start, week_end])
         elif month and year:
-            where_parts.append(
-                "strftime('%Y', datetime(creation_time_s,'unixepoch')) = ?"
-            )
-            where_parts.append(
-                f"strftime('%m', datetime(creation_time_s,'unixepoch')) = '{month:02d}'"
-            )
+            where_parts.append(f"strftime('%Y', {ldt}) = ?")
+            where_parts.append(f"strftime('%m', {ldt}) = '{month:02d}'")
             params.append(str(year))
         elif year:
-            where_parts.append(
-                "strftime('%Y', datetime(creation_time_s,'unixepoch')) = ?"
-            )
+            where_parts.append(f"strftime('%Y', {ldt}) = ?")
             params.append(str(year))
 
         type_frag, type_params = self._type_filter_sql(activity_types)
@@ -1250,7 +1236,7 @@ class AscentDB:
                 SUM(distance_mi)       AS dist_mi,
                 SUM(src_total_climb)   AS climb_ft,
                 SUM(src_moving_time_s) AS moving_s,
-                COUNT(DISTINCT date(datetime(creation_time_s,'unixepoch'))) AS active_days
+                COUNT(DISTINCT date({ldt})) AS active_days
             FROM activities {where}
         """, params).fetchone()
 
@@ -1283,11 +1269,11 @@ class AscentDB:
 
         # ── all-time normalization: same granularity ─────────────────────────
         if week_start:
-            norm_group = "strftime('%Y-%W', datetime(creation_time_s,'unixepoch'))"
+            norm_group = f"strftime('%Y-%W', {ldt})"
         elif month and year:
-            norm_group = "strftime('%Y-%m', datetime(creation_time_s,'unixepoch'))"
+            norm_group = f"strftime('%Y-%m', {ldt})"
         else:
-            norm_group = "strftime('%Y', datetime(creation_time_s,'unixepoch'))"
+            norm_group = f"strftime('%Y', {ldt})"
 
         norm_rows = self._con.execute(f"""
             SELECT
@@ -1370,11 +1356,12 @@ class AscentDB:
         if base_where:
             where += " AND creation_time_s IS NOT NULL"
 
+        ldt = self._local_dt()
         rows = self._con.execute(
             f"""SELECT
-                    strftime('%Y', datetime(creation_time_s,'unixepoch')) AS year,
+                    strftime('%Y', {ldt}) AS year,
                     COUNT(*)               AS count,
-                    COUNT(DISTINCT date(datetime(creation_time_s,'unixepoch'))) AS active_days,
+                    COUNT(DISTINCT date({ldt})) AS active_days,
                     SUM(distance_mi)       AS dist_mi,
                     SUM(src_total_climb)   AS climb_ft,
                     SUM(src_moving_time_s) AS moving_s,
@@ -1426,23 +1413,19 @@ class AscentDB:
             "((distance_mi > 0.1 AND src_moving_time_s > 60) OR src_avg_power > 0)"
         )
 
+        ldt = self._local_dt("COALESCE(creation_time_override_s, creation_time_s)")
+
         if year:
-            where_parts.append(
-                "strftime('%Y', datetime(COALESCE(creation_time_override_s, creation_time_s),'unixepoch')) = ?"
-            )
+            where_parts.append(f"strftime('%Y', {ldt}) = ?")
             params.append(str(year))
 
         if month:
-            where_parts.append(
-                f"strftime('%m', datetime(COALESCE(creation_time_override_s, creation_time_s),'unixepoch')) = '{month:02d}'"
-            )
+            where_parts.append(f"strftime('%m', {ldt}) = '{month:02d}'")
 
         if week_start:
             from datetime import date, timedelta
             week_end = (date.fromisoformat(week_start) + timedelta(days=6)).isoformat()
-            where_parts.append(
-                "date(datetime(COALESCE(creation_time_override_s, creation_time_s),'unixepoch')) BETWEEN ? AND ?"
-            )
+            where_parts.append(f"date({ldt}) BETWEEN ? AND ?")
             params.extend([week_start, week_end])
 
         type_frag, type_params = self._type_filter_sql(activity_types)
@@ -1511,6 +1494,18 @@ class AscentDB:
     # ── internal helpers ──────────────────────────────────────────────────
 
     @staticmethod
+    def _local_dt(ts: str = "creation_time_s", off: str = "seconds_from_gmt_at_sync") -> str:
+        """SQL for an activity's own local wall-clock time.
+
+        Date buckets must use the time the athlete saw on the clock, not UTC:
+        an evening ride in UTC-8 is already the next day in UTC and would be
+        counted on the wrong calendar day. Offsets outside the valid ±14h range
+        are treated as unknown (0).
+        """
+        return (f"datetime({ts} + CASE WHEN {off} BETWEEN -50400 AND 50400 "
+                f"THEN {off} ELSE 0 END, 'unixepoch')")
+
+    @staticmethod
     def _type_filter_sql(types: Optional[list], alias: str = "") -> tuple:
         """SQL fragment restricting activities to the given Strava sport types.
 
@@ -1568,7 +1563,7 @@ class AscentDB:
 
         if year:
             where_parts.append(
-                "strftime('%Y', datetime(COALESCE(creation_time_override_s, creation_time_s),'unixepoch')) = ?"
+                f"strftime('%Y', {self._local_dt('COALESCE(creation_time_override_s, creation_time_s)')}) = ?"
             )
             params.append(str(year))
 

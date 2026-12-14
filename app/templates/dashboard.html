@@ -353,8 +353,10 @@ function getFilterParams() {
   if (currentPeriod === 'week' && week) {
     p.push(`week_start=${week}`);
   } else if (currentPeriod === 'month') {
-    if (year)  p.push(`year=${year}`);
-    if (month) p.push(`month=${month}`);
+    // Match loadChart's fallback. Sending a month with no year made zones/HRE/
+    // fingerprint aggregate that month across every year, not the one on screen.
+    p.push(`year=${year || new Date().getFullYear()}`);
+    p.push(`month=${month || (new Date().getMonth() + 1)}`);
   } else if (year) {
     p.push(`year=${year}`);
   }
