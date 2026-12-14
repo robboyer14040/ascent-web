@@ -14,64 +14,90 @@ router = APIRouter()
 db_getter: Callable = None
 
 
+def _types(types: Optional[str]) -> Optional[list]:
+    """Parse the dashboard sport filter: "Ride,GravelRide" → ["Ride","GravelRide"].
+
+    Empty/absent means no filter (all activity types).
+    """
+    if not types:
+        return None
+    vals = [t.strip() for t in types.split(",") if t.strip()]
+    return vals or None
+
 
 @router.get("/stats/recent")
-async def recent_stats(request: Request, limit: int = Query(15)):
+async def recent_stats(request: Request, limit: int = Query(15),
+                       types: Optional[str] = Query(None)):
     uid = require_user(request)
-    return db_getter().get_activities(limit=limit, sort_by="start_time", sort_dir="desc", user_id=uid)
+    return db_getter().get_activities(limit=limit, sort_by="start_time", sort_dir="desc", user_id=uid,
+                                      activity_types=_types(types))
 
 
 @router.get("/stats/monthly")
-async def monthly_stats(request: Request, year: Optional[int] = Query(None)):
+async def monthly_stats(request: Request, year: Optional[int] = Query(None),
+                        types: Optional[str] = Query(None)):
     uid = require_user(request)
-    return db_getter().get_monthly_totals(year=year, user_id=uid)
+    return db_getter().get_monthly_totals(year=year, user_id=uid, activity_types=_types(types))
 
 @router.get("/stats/weekly")
-async def weekly_stats(request: Request, year: Optional[int] = Query(None), month: Optional[int] = Query(None)):
+async def weekly_stats(request: Request, year: Optional[int] = Query(None), month: Optional[int] = Query(None),
+                       types: Optional[str] = Query(None)):
     uid = require_user(request)
-    return db_getter().get_weekly_totals(year=year, month=month, user_id=uid)
+    return db_getter().get_weekly_totals(year=year, month=month, user_id=uid, activity_types=_types(types))
 
 @router.get("/stats/yearly")
-async def yearly_stats(request: Request, year: Optional[int] = Query(None)):
+async def yearly_stats(request: Request, year: Optional[int] = Query(None),
+                       types: Optional[str] = Query(None)):
     uid = require_user(request)
-    return db_getter().get_yearly_totals(year=year, user_id=uid)
+    return db_getter().get_yearly_totals(year=year, user_id=uid, activity_types=_types(types))
 
 @router.get("/stats/daily")
-async def daily_stats(request: Request, week_start: str = Query(...)):
+async def daily_stats(request: Request, week_start: str = Query(...),
+                      types: Optional[str] = Query(None)):
     uid = require_user(request)
-    return db_getter().get_daily_totals(user_id=uid, week_start=week_start)
+    return db_getter().get_daily_totals(user_id=uid, week_start=week_start, activity_types=_types(types))
 
 @router.get("/stats/daily-month")
-async def daily_month_stats(request: Request, year: int = Query(...), month: int = Query(...)):
+async def daily_month_stats(request: Request, year: int = Query(...), month: int = Query(...),
+                            types: Optional[str] = Query(None)):
     uid = require_user(request)
-    return db_getter().get_daily_totals_for_month(user_id=uid, year=year, month=month)
+    return db_getter().get_daily_totals_for_month(user_id=uid, year=year, month=month,
+                                                  activity_types=_types(types))
 
 @router.get("/stats/zones")
 async def zone_stats(request: Request, year: Optional[int] = Query(None),
-                     month: Optional[int] = Query(None), week_start: Optional[str] = Query(None)):
+                     month: Optional[int] = Query(None), week_start: Optional[str] = Query(None),
+                     types: Optional[str] = Query(None)):
     uid = require_user(request)
-    return db_getter().get_zone_time(user_id=uid, year=year, month=month, week_start=week_start)
+    return db_getter().get_zone_time(user_id=uid, year=year, month=month, week_start=week_start,
+                                     activity_types=_types(types))
 
 @router.get("/stats/fingerprint")
 async def fingerprint_stats(request: Request, year: Optional[int] = Query(None),
                              month: Optional[int] = Query(None),
                              week_start: Optional[str] = Query(None),
-                             skip_zones: bool = Query(False)):
+                             skip_zones: bool = Query(False),
+                             types: Optional[str] = Query(None)):
     uid = require_user(request)
-    return db_getter().get_fingerprint_data(user_id=uid, year=year, month=month, week_start=week_start, skip_zones=skip_zones)
+    return db_getter().get_fingerprint_data(user_id=uid, year=year, month=month, week_start=week_start,
+                                            skip_zones=skip_zones, activity_types=_types(types))
 
 @router.get("/stats/hre")
 async def hre_stats(request: Request, year: Optional[int] = Query(None),
                     month: Optional[int] = Query(None),
-                    week_start: Optional[str] = Query(None)):
+                    week_start: Optional[str] = Query(None),
+                    types: Optional[str] = Query(None)):
     uid = require_user(request)
-    return db_getter().get_hre_data(user_id=uid, year=year, month=month, week_start=week_start)
+    return db_getter().get_hre_data(user_id=uid, year=year, month=month, week_start=week_start,
+                                    activity_types=_types(types))
 
 @router.get("/stats/missing-points")
 async def missing_points(request: Request, year: Optional[int] = Query(None),
-                         month: Optional[int] = Query(None), week_start: Optional[str] = Query(None)):
+                         month: Optional[int] = Query(None), week_start: Optional[str] = Query(None),
+                         types: Optional[str] = Query(None)):
     uid = require_user(request)
-    return db_getter().get_activities_missing_points(user_id=uid, year=year, month=month, week_start=week_start)
+    return db_getter().get_activities_missing_points(user_id=uid, year=year, month=month,
+                                                     week_start=week_start, activity_types=_types(types))
 
 
 @router.get("/activities/{activity_id}/geojson")

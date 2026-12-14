@@ -59,6 +59,17 @@ tr:hover td{background:var(--nav-hover)}
 .ps-val{font-size:1.2rem;font-weight:700}
 .ps-sub{font-size:.7rem;color:var(--muted);margin-top:.1rem}
 select.filter-sel{background:var(--surface2);border:1px solid var(--border2);color:var(--text);border-radius:6px;padding:.3rem .6rem;font-size:.8rem}
+/* sport (activity type) multi-select */
+.sport-sel{position:relative}
+.sport-sel-btn{display:flex;align-items:center;gap:.4rem;max-width:230px;background:var(--surface2);border:1px solid var(--border2);color:var(--text);border-radius:6px;padding:.3rem .6rem;font-size:.8rem;font-family:inherit;cursor:pointer}
+.sport-sel-label{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-align:left}
+.sport-sel-caret{flex-shrink:0;color:var(--muted);font-size:.7rem}
+.sport-sel-menu{display:none;position:absolute;top:calc(100% + 4px);left:0;z-index:50;min-width:220px;max-height:320px;overflow-y:auto;background:var(--surface);border:1px solid var(--border2);border-radius:8px;padding:.3rem;box-shadow:0 6px 20px rgba(0,0,0,.35)}
+.sport-sel-menu.open{display:block}
+.sport-sel-opt{display:flex;align-items:center;gap:.5rem;padding:.35rem .5rem;border-radius:5px;font-size:.8rem;cursor:pointer;white-space:nowrap}
+.sport-sel-opt:hover{background:var(--nav-hover)}
+.sport-sel-opt input{accent-color:var(--accent);cursor:pointer}
+.sport-sel-div{height:1px;background:var(--border);margin:.3rem .2rem}
 /* zone fetch progress */
 .fetch-progress{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:1rem 1.1rem;margin-bottom:.75rem}
 .fetch-progress-label{font-size:.8rem;color:var(--muted);margin-bottom:.5rem}
@@ -109,6 +120,18 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border2);col
     <div class="section-head">
       <h2 id="chartTitle">Distance &amp; Ascent by Month</h2>
       <div class="section-controls">
+        <div class="sport-sel" id="sportSel">
+          <button type="button" class="sport-sel-btn" id="sportSelBtn" aria-expanded="false" onclick="toggleSportMenu(event)">
+            <span class="sport-sel-label" id="sportSelLabel">All activity types</span>
+            <span class="sport-sel-caret">&#9662;</span>
+          </button>
+          <div class="sport-sel-menu" id="sportSelMenu">
+            <label class="sport-sel-opt"><input type="checkbox" id="sportAll" checked onchange="onSportAllChange()">All activity types</label>
+            <div class="sport-sel-div"></div>
+            {% for t in activity_types %}<label class="sport-sel-opt"><input type="checkbox" class="sport-chk" value="{{ t }}" onchange="onSportChange()">{{ t }}</label>
+            {% endfor %}
+          </div>
+        </div>
         <div class="period-toggle">
           <button class="period-btn" data-period="week" onclick="setPeriod('week')">Week</button>
           <button class="period-btn active" data-period="month" onclick="setPeriod('month')">Month</button>
@@ -261,16 +284,83 @@ const MONTH_SHORT = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct'
 
 function selVal(id) { return document.getElementById(id)?.value || ''; }
 
+// ── Sport (activity type) filter ──────────────────────────────────────────────
+let _selTypes = [];   // empty = all activity types
+
+function typesQuery() {              // 'types=Ride,GravelRide' or ''
+  return _selTypes.length ? 'types=' + encodeURIComponent(_selTypes.join(',')) : '';
+}
+function typesAmp() { const q = typesQuery(); return q ? '&' + q : ''; }
+
+function toggleSportMenu(evt) {
+  evt?.stopPropagation();
+  const open = document.getElementById('sportSelMenu').classList.toggle('open');
+  document.getElementById('sportSelBtn').setAttribute('aria-expanded', String(open));
+}
+document.addEventListener('click', e => {
+  const wrap = document.getElementById('sportSel');
+  if (wrap && !wrap.contains(e.target)) {
+    document.getElementById('sportSelMenu')?.classList.remove('open');
+    document.getElementById('sportSelBtn')?.setAttribute('aria-expanded', 'false');
+  }
+});
+
+// Show as many selected type names as the button fits, then an ellipsis.
+function renderSportLabel() {
+  const el = document.getElementById('sportSelLabel');
+  if (!el) return;
+  if (!_selTypes.length) { el.textContent = 'All activity types'; return; }
+  el.textContent = _selTypes.join(', ');
+  if (el.scrollWidth <= el.clientWidth) return;
+  for (let n = _selTypes.length - 1; n >= 1; n--) {
+    el.textContent = _selTypes.slice(0, n).join(', ') + ', …';
+    if (el.scrollWidth <= el.clientWidth) return;
+  }
+  el.textContent = _selTypes[0] + ', …';
+}
+
+function syncSportChecks() {
+  const all = document.getElementById('sportAll');
+  if (all) all.checked = !_selTypes.length;
+  document.querySelectorAll('.sport-chk').forEach(c => { c.checked = _selTypes.includes(c.value); });
+  renderSportLabel();
+}
+
+function applySportFilter() {
+  _uiPrefsSet('dash-types', _selTypes.join(','));
+  loadChart(false);
+  loadRecent();
+}
+
+function onSportAllChange() {
+  _selTypes = [];
+  syncSportChecks();
+  applySportFilter();
+}
+
+function onSportChange() {
+  _selTypes = [...document.querySelectorAll('.sport-chk')].filter(c => c.checked).map(c => c.value);
+  syncSportChecks();
+  applySportFilter();
+}
+
+// ── Filter params ─────────────────────────────────────────────────────────────
 function getFilterParams() {
   const year  = selVal('yearSel');
   const month = selVal('monthSel');
   const week  = selVal('weekSel');
-  if (currentPeriod === 'week' && week)  return `?week_start=${week}`;
-  if (currentPeriod === 'month') {
-    const p = []; if (year) p.push(`year=${year}`); if (month) p.push(`month=${month}`);
-    return p.length ? '?' + p.join('&') : '';
+  const p = [];
+  if (currentPeriod === 'week' && week) {
+    p.push(`week_start=${week}`);
+  } else if (currentPeriod === 'month') {
+    if (year)  p.push(`year=${year}`);
+    if (month) p.push(`month=${month}`);
+  } else if (year) {
+    p.push(`year=${year}`);
   }
-  return year ? `?year=${year}` : '';
+  const tq = typesQuery();
+  if (tq) p.push(tq);
+  return p.length ? '?' + p.join('&') : '';
 }
 
 function getPeriodLabel() {
@@ -389,7 +479,7 @@ async function loadChart(save = true) {
     titleBase = 'Distance & Ascent by Day';
     const week = selVal('weekSel');
     if (!week) { buildChart([], []); updatePeriodStats([]); loadZoneCharts(); return; }
-    const r = await fetch(`/api/stats/daily?week_start=${week}`);
+    const r = await fetch(`/api/stats/daily?week_start=${week}${typesAmp()}`);
     data = await r.json();
     buildChart(data.map(d => dayLabel(d.day)), data);
 
@@ -397,7 +487,7 @@ async function loadChart(save = true) {
     titleBase = 'Distance & Ascent by Day';
     const year  = selVal('yearSel')  || new Date().getFullYear();
     const month = selVal('monthSel') || (new Date().getMonth() + 1);
-    const r = await fetch(`/api/stats/daily-month?year=${year}&month=${month}`);
+    const r = await fetch(`/api/stats/daily-month?year=${year}&month=${month}${typesAmp()}`);
     data = await r.json();
     buildChart(data.map(d => dayLabel(d.day)), data);
 
@@ -405,12 +495,13 @@ async function loadChart(save = true) {
     const year = selVal('yearSel');
     if (year) {
       titleBase = `Distance & Ascent by Month`;
-      const r = await fetch(`/api/stats/monthly?year=${year}`);
+      const r = await fetch(`/api/stats/monthly?year=${year}${typesAmp()}`);
       data = await r.json();
       buildChart(data.map(d => monthLabel(d.month)), data);
     } else {
       titleBase = 'Distance & Ascent by Year';
-      const r = await fetch('/api/stats/yearly');
+      const tq = typesQuery();
+      const r = await fetch('/api/stats/yearly' + (tq ? '?' + tq : ''));
       data = await r.json();
       buildChart(data.map(d => d.year), data);
     }
@@ -845,6 +936,12 @@ async function loadZoneCharts() {
   }
   document.querySelectorAll('.period-btn').forEach(b => b.classList.toggle('active', b.dataset.period === savedPeriod));
 
+  // Restore sport filter, keeping only types that still exist in the menu
+  const known = new Set([...document.querySelectorAll('.sport-chk')].map(c => c.value));
+  _selTypes = String(_uiPrefsGet('dash-types', '') || '')
+    .split(',').filter(t => t && known.has(t));
+  syncSportChecks();
+
   loadChart(false);
 })();
 
@@ -867,8 +964,8 @@ function fmtHMS(s) {
   return h ? `${h}:${String(m).padStart(2,'0')}:${String(ss).padStart(2,'0')}` : `${m}:${String(ss).padStart(2,'0')}`;
 }
 
-(async () => {
-  const r = await fetch('/api/stats/recent?limit=15');
+async function loadRecent() {
+  const r = await fetch(`/api/stats/recent?limit=15${typesAmp()}`);
   if (!r.ok) { document.getElementById('recentTbody').innerHTML='<tr><td colspan="7" style="text-align:center;color:var(--muted)">Could not load</td></tr>'; return; }
   const acts = await r.json();
   document.getElementById('recentTbody').innerHTML = acts.map(a => `
@@ -881,7 +978,8 @@ function fmtHMS(s) {
       <td>${a.total_climb_ft ? (_uiPrefs.use_metric ? Math.round(a.total_climb_ft/3.28084)+' m' : Math.round(a.total_climb_ft)+' ft') : '—'}</td>
       <td>${a.avg_heartrate?Math.round(a.avg_heartrate)+' bpm':'—'}</td>
     </tr>`).join('');
-})();
+}
+loadRecent();
 </script>
 {% include '_about.html' %}
 <div class="mob-topbar">

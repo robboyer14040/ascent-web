@@ -381,11 +381,12 @@ class AscentDB:
         user_id: Optional[int] = None,
         include_shared: bool = False,
         user_ids: Optional[list] = None,
+        activity_types: Optional[list] = None,
     ) -> list[dict]:
 
         where, params = self._build_where(search, activity_type, year,
                                           user_id=user_id, include_shared=include_shared,
-                                          user_ids=user_ids)
+                                          user_ids=user_ids, activity_types=activity_types)
         order = self._safe_order(sort_by, sort_dir)
 
         sql = f"""
@@ -904,9 +905,11 @@ class AscentDB:
 
     def get_monthly_totals(self, year: Optional[int] = None,
                            user_id: Optional[int] = None,
-                           include_shared: bool = False) -> list[dict]:
+                           include_shared: bool = False,
+                           activity_types: Optional[list] = None) -> list[dict]:
         base_where, params = self._build_where("", "", year,
-                                                user_id=user_id, include_shared=include_shared)
+                                                user_id=user_id, include_shared=include_shared,
+                                                activity_types=activity_types)
         where = base_where if base_where else "WHERE creation_time_s IS NOT NULL"
         if base_where:
             where += " AND creation_time_s IS NOT NULL"
@@ -947,9 +950,11 @@ class AscentDB:
     def get_weekly_totals(self, year: Optional[int] = None,
                           month: Optional[int] = None,
                           user_id: Optional[int] = None,
-                          include_shared: bool = False) -> list[dict]:
+                          include_shared: bool = False,
+                          activity_types: Optional[list] = None) -> list[dict]:
         base_where, params = self._build_where("", "", year,
-                                                user_id=user_id, include_shared=include_shared)
+                                                user_id=user_id, include_shared=include_shared,
+                                                activity_types=activity_types)
         where = base_where if base_where else "WHERE creation_time_s IS NOT NULL"
         if base_where:
             where += " AND creation_time_s IS NOT NULL"
@@ -1004,8 +1009,10 @@ class AscentDB:
             for r in rows
         ]
 
-    def _daily_totals_raw(self, user_id: int, d_start: str, d_end: str) -> dict:
-        rows = self._con.execute("""
+    def _daily_totals_raw(self, user_id: int, d_start: str, d_end: str,
+                          activity_types: Optional[list] = None) -> dict:
+        type_frag, type_params = self._type_filter_sql(activity_types)
+        rows = self._con.execute(f"""
             SELECT
                 date(datetime(creation_time_s,'unixepoch')) AS day,
                 COUNT(*)               AS count,
@@ -1018,9 +1025,10 @@ class AscentDB:
             FROM activities
             WHERE user_id = ?
               AND date(datetime(creation_time_s,'unixepoch')) BETWEEN ? AND ?
+              {"AND " + type_frag if type_frag else ""}
             GROUP BY day
             ORDER BY day ASC
-        """, (user_id, d_start, d_end)).fetchall()
+        """, [user_id, d_start, d_end] + type_params).fetchall()
         return {r["day"]: r for r in rows}
 
     @staticmethod
@@ -1037,24 +1045,27 @@ class AscentDB:
             "avg_hr":       round((r["avg_hr"]       or 0) if r else 0),
         }
 
-    def get_daily_totals(self, user_id: int, week_start: str) -> list[dict]:
+    def get_daily_totals(self, user_id: int, week_start: str,
+                         activity_types: Optional[list] = None) -> list[dict]:
         """Return daily activity totals for the 7-day week starting on week_start (YYYY-MM-DD)."""
         from datetime import date, timedelta
         d0 = date.fromisoformat(week_start)
         week_end = (d0 + timedelta(days=6)).isoformat()
-        day_map = self._daily_totals_raw(user_id, week_start, week_end)
+        day_map = self._daily_totals_raw(user_id, week_start, week_end, activity_types)
         return [self._day_entry((d0 + timedelta(days=i)).isoformat(),
                                 day_map.get((d0 + timedelta(days=i)).isoformat()))
                 for i in range(7)]
 
-    def get_daily_totals_for_month(self, user_id: int, year: int, month: int) -> list[dict]:
+    def get_daily_totals_for_month(self, user_id: int, year: int, month: int,
+                                   activity_types: Optional[list] = None) -> list[dict]:
         """Return daily activity totals for every day in the given month."""
         import calendar
         from datetime import date, timedelta
         d0 = date(year, month, 1)
         days_in_month = calendar.monthrange(year, month)[1]
         d_end = date(year, month, days_in_month)
-        day_map = self._daily_totals_raw(user_id, d0.isoformat(), d_end.isoformat())
+        day_map = self._daily_totals_raw(user_id, d0.isoformat(), d_end.isoformat(),
+                                         activity_types)
         return [self._day_entry((d0 + timedelta(days=i)).isoformat(),
                                 day_map.get((d0 + timedelta(days=i)).isoformat()))
                 for i in range(days_in_month)]
@@ -1062,7 +1073,8 @@ class AscentDB:
     def get_activities_missing_points(self, user_id: int,
                                        year: Optional[int] = None,
                                        month: Optional[int] = None,
-                                       week_start: Optional[str] = None) -> dict:
+                                       week_start: Optional[str] = None,
+                                       activity_types: Optional[list] = None) -> dict:
         """Return IDs of activities that have no local points but have a Strava ID to fetch from."""
         where_parts = [
             "user_id = ?",
@@ -1085,6 +1097,10 @@ class AscentDB:
             week_end = (date.fromisoformat(week_start) + timedelta(days=6)).isoformat()
             where_parts.append("date(datetime(creation_time_s,'unixepoch')) BETWEEN ? AND ?")
             params.extend([week_start, week_end])
+        type_frag, type_params = self._type_filter_sql(activity_types)
+        if type_frag:
+            where_parts.append(type_frag)
+            params.extend(type_params)
         where = "WHERE " + " AND ".join(where_parts)
         rows = self._con.execute(
             f"SELECT id FROM activities {where} ORDER BY creation_time_s DESC", params
@@ -1092,7 +1108,9 @@ class AscentDB:
         ids = [r["id"] for r in rows]
         return {"total": len(ids), "activity_ids": ids}
 
-    def get_zone_time(self, user_id: int, year: Optional[int] = None, month: Optional[int] = None, week_start: Optional[str] = None) -> dict:
+    def get_zone_time(self, user_id: int, year: Optional[int] = None, month: Optional[int] = None,
+                      week_start: Optional[str] = None,
+                      activity_types: Optional[list] = None) -> dict:
         """Return time (minutes) spent in each HR and power zone for the given filter.
 
         HR zones use % of max_hr (Garmin 5-zone model).
@@ -1123,6 +1141,10 @@ class AscentDB:
             week_end = (date.fromisoformat(week_start) + timedelta(days=6)).isoformat()
             where_parts.append("date(datetime(a.creation_time_s,'unixepoch')) BETWEEN ? AND ?")
             params.extend([week_start, week_end])
+        type_frag, type_params = self._type_filter_sql(activity_types, alias="a")
+        if type_frag:
+            where_parts.append(type_frag)
+            params.extend(type_params)
         where = "WHERE " + " AND ".join(where_parts)
 
         hr_result = [0.0] * 5
@@ -1176,7 +1198,8 @@ class AscentDB:
     def get_fingerprint_data(self, user_id: int, year: Optional[int] = None,
                               month: Optional[int] = None,
                               week_start: Optional[str] = None,
-                              skip_zones: bool = False) -> dict:
+                              skip_zones: bool = False,
+                              activity_types: Optional[list] = None) -> dict:
         """Compute Training Fingerprint scores (0–100) for the given period.
 
         Dimensions:
@@ -1213,6 +1236,11 @@ class AscentDB:
                 "strftime('%Y', datetime(creation_time_s,'unixepoch')) = ?"
             )
             params.append(str(year))
+
+        type_frag, type_params = self._type_filter_sql(activity_types)
+        if type_frag:
+            where_parts.append(type_frag)
+            params.extend(type_params)
 
         where = "WHERE " + " AND ".join(where_parts)
 
@@ -1268,9 +1296,10 @@ class AscentDB:
                 SUM(src_moving_time_s) AS moving_s
             FROM activities
             WHERE user_id = ?
+              {"AND " + type_frag if type_frag else ""}
             GROUP BY {norm_group}
             HAVING SUM(distance_mi) > 0
-        """, [user_id]).fetchall()
+        """, [user_id] + type_params).fetchall()
 
         def pct90(vals: list) -> float:
             sv = sorted(v for v in vals if v > 0)
@@ -1309,7 +1338,8 @@ class AscentDB:
         if not skip_zones:
             profile = self.get_user_profile(user_id)
             if profile.get("max_hr"):
-                zone_data = self.get_zone_time(user_id, year=year, month=month, week_start=week_start)
+                zone_data = self.get_zone_time(user_id, year=year, month=month, week_start=week_start,
+                                               activity_types=activity_types)
                 hr_zones  = zone_data.get("hr_zones_min", [0] * 5)
                 total     = sum(hr_zones)
                 if total > 0:
@@ -1331,9 +1361,11 @@ class AscentDB:
 
     def get_yearly_totals(self, year: Optional[int] = None,
                           user_id: Optional[int] = None,
-                          include_shared: bool = False) -> list[dict]:
+                          include_shared: bool = False,
+                          activity_types: Optional[list] = None) -> list[dict]:
         base_where, params = self._build_where("", "", year,
-                                                user_id=user_id, include_shared=include_shared)
+                                                user_id=user_id, include_shared=include_shared,
+                                                activity_types=activity_types)
         where = base_where if base_where else "WHERE creation_time_s IS NOT NULL"
         if base_where:
             where += " AND creation_time_s IS NOT NULL"
@@ -1374,7 +1406,8 @@ class AscentDB:
     def get_hre_data(self, user_id: Optional[int] = None,
                      year: Optional[int] = None,
                      month: Optional[int] = None,
-                     week_start: Optional[str] = None) -> list[dict]:
+                     week_start: Optional[str] = None,
+                     activity_types: Optional[list] = None) -> list[dict]:
         """Return per-activity Heart Rate Efficiency data for the trend chart.
 
         Returns both speed-based (hre_speed = speed_mph / hr) and power-based
@@ -1411,6 +1444,11 @@ class AscentDB:
                 "date(datetime(COALESCE(creation_time_override_s, creation_time_s),'unixepoch')) BETWEEN ? AND ?"
             )
             params.extend([week_start, week_end])
+
+        type_frag, type_params = self._type_filter_sql(activity_types)
+        if type_frag:
+            where_parts.append(type_frag)
+            params.extend(type_params)
 
         where = ("WHERE " + " AND ".join(where_parts)) if where_parts else ""
 
@@ -1472,9 +1510,30 @@ class AscentDB:
 
     # ── internal helpers ──────────────────────────────────────────────────
 
+    @staticmethod
+    def _type_filter_sql(types: Optional[list], alias: str = "") -> tuple:
+        """SQL fragment restricting activities to the given Strava sport types.
+
+        attributes_json is a flat alternating array ["key", value, ...]; use json_each
+        to locate the "activity" key then grab the next element. Also check
+        local_sport_type. Returns ("", []) for an empty list, i.e. no restriction.
+        """
+        if not types:
+            return "", []
+        p  = f"{alias}." if alias else ""
+        ph = ",".join("?" * len(types))
+        frag = (
+            f"({p}local_sport_type IN ({ph}) OR ({p}local_sport_type IS NULL AND EXISTS ("
+            f"SELECT 1 FROM json_each({p}attributes_json) je "
+            f"WHERE je.key % 2 = 0 AND je.value = 'activity' "
+            f"AND json_extract({p}attributes_json, '$[' || (je.key+1) || ']') IN ({ph}))))"
+        )
+        return frag, list(types) + list(types)
+
     def _build_where(self, search: str, activity_type: str, year: Optional[int],
                      user_id: Optional[int] = None, include_shared: bool = False,
-                     user_ids: Optional[list] = None):
+                     user_ids: Optional[list] = None,
+                     activity_types: Optional[list] = None):
         where_parts, params = [], []
 
         # Multi-user filter takes priority over single user_id
@@ -1501,16 +1560,11 @@ class AscentDB:
             )
             params += [f"%{search}%", f"%{search}%", f"%{search}%"]
 
-        if activity_type:
-            # attributes_json is a flat alternating array ["key", value, ...]; use json_each
-            # to locate the "activity" key then grab the next element. Also check local_sport_type.
-            where_parts.append(
-                "(local_sport_type = ? OR (local_sport_type IS NULL AND EXISTS ("
-                "SELECT 1 FROM json_each(attributes_json) je "
-                "WHERE je.key % 2 = 0 AND je.value = 'activity' "
-                "AND json_extract(attributes_json, '$[' || (je.key+1) || ']') = ?)))"
-            )
-            params.extend([activity_type, activity_type])
+        types = activity_types or ([activity_type] if activity_type else None)
+        if types:
+            frag, frag_params = self._type_filter_sql(types)
+            where_parts.append(frag)
+            params.extend(frag_params)
 
         if year:
             where_parts.append(

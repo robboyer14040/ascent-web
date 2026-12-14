@@ -114,32 +114,35 @@
   function zoneSubPeriods() {
     const period = typeof currentPeriod !== 'undefined' ? currentPeriod : 'year';
     const _sel   = id => (typeof selVal === 'function' ? selVal(id) : '') || '';
+    // Sport filter from the dashboard; '' when all activity types are selected.
+    const tq  = typeof typesQuery === 'function' ? typesQuery() : '';
+    const amp = tq ? '&' + tq : '';
 
     if (period === 'week') {
       const week = _sel('weekSel');
-      return week ? [`?week_start=${week}`] : [];
+      return week ? [`?week_start=${week}${amp}`] : [];
     }
 
     if (period === 'month') {
       const y = parseInt(_sel('yearSel'))  || new Date().getFullYear();
       const m = parseInt(_sel('monthSel')) || (new Date().getMonth() + 1);
       if (typeof getWeeksInMonth === 'function') {
-        return getWeeksInMonth(y, m).map(w => `?week_start=${w.value}`);
+        return getWeeksInMonth(y, m).map(w => `?week_start=${w.value}${amp}`);
       }
-      return [`?year=${y}&month=${m}`];
+      return [`?year=${y}&month=${m}${amp}`];
     }
 
     // year or all-time
     const year = _sel('yearSel');
     if (year) {
-      return Array.from({ length: 12 }, (_, i) => `?year=${year}&month=${i + 1}`);
+      return Array.from({ length: 12 }, (_, i) => `?year=${year}&month=${i + 1}${amp}`);
     }
     // all-time: read available years from the select
     const yearSel = document.getElementById('yearSel');
     const years   = yearSel
       ? [...yearSel.options].map(o => o.value).filter(v => v)
       : [];
-    return years.length ? years.map(y => `?year=${y}`) : [''];
+    return years.length ? years.map(y => `?year=${y}${amp}`) : [tq ? '?' + tq : ''];
   }
 
   // ── main ────────────────────────────────────────────────────────────────────
