@@ -62,6 +62,10 @@ const STRAVA_SPORT_TYPES = [
   'Badminton','Golf','Pickleball','Racquetball','RockClimbing','Soccer','Squash','TableTennis','Tennis',
 ];
 
+// Shorter wording for the sport types that would otherwise crowd the type
+// filter and the Type column. Anything absent shows its Strava name as-is.
+const TYPE_LABELS = {'EMountainBikeRide':'EMtn','EBikeRide':'EBike','GravelRide':'Gravel','VirtualRide':'Virtual','Ride':'Road'};
+
 async function fetchGear() {
   if (_cachedGear) return _cachedGear;
   try {
@@ -219,13 +223,13 @@ function renderUserCell(a) {
 // widths, sort keys and cell renderers.
 const ALL_COLS = buildListCols({
   w: {
-    user:'110px', date:'168px', name:'1fr',   dist:'78px',  active:'76px',
+    user:'110px', date:'168px', name:'1fr',   type:'88px',  dist:'78px',  active:'76px',
     duration:'76px', climb:'72px', mvspd:'88px', avgspd:'88px', hr:'52px',
     maxhr:'58px', power:'58px', cadence:'62px', calories:'52px', suffer:'52px',
     pace:'70px',
   },
   sort: {
-    date:'start_time', name:'name', dist:'distance_m', active:'active_time',
+    date:'start_time', name:'name', type:'activity_type', dist:'distance_m', active:'active_time',
     duration:'duration', climb:'total_climb_m', mvspd:'avg_speed_mps',
     hr:'avg_heartrate', calories:'calories',
   },
@@ -233,6 +237,7 @@ const ALL_COLS = buildListCols({
     user:     renderUserCell,
     date:     a => fmtDate(a.start_time),
     name:     a => escHtml(a.name) + (a.strava_activity_id?`<a href="https://www.strava.com/activities/${a.strava_activity_id}" target="_blank" class="ac-strava" title="View on Strava">↗</a>`:''),
+    type:     a => escHtml(TYPE_LABELS[a.activity_type] || a.activity_type || '—'),
     dist:     a => fmtN(U.dist(a.distance_mi),2),
     active:   a => fmtHMS(a.active_time),
     duration: a => fmtHMS(a.duration),
@@ -388,6 +393,7 @@ function renderVirtualList() {
 const SORT_KEY = {
   start_time:    a => a.start_time || 0,
   name:          a => (a.name||'').toLowerCase(),
+  activity_type: a => (a.activity_type||'').toLowerCase(),
   distance_m:    a => a.distance_mi || 0,
   active_time:   a => a.active_time || 0,
   total_climb_m: a => a.total_climb_ft || 0,
@@ -903,7 +909,6 @@ async function loadFilterOptions() {
   const d = await fetch(url).then(r=>r.json());
   const tEl=document.getElementById('typeFilter');
   tEl.innerHTML = '<option value="">All types</option>';
-  const TYPE_LABELS={'EMountainBikeRide':'EMtn','EBikeRide':'EBike','GravelRide':'Gravel','VirtualRide':'Virtual','Ride':'Road'};
   d.types.forEach(t=>{ const o=document.createElement('option');o.value=t;o.textContent=TYPE_LABELS[t]||t;tEl.appendChild(o); });
   const yEl=document.getElementById('yearFilter');
   yEl.innerHTML = '<option value="">All years</option>';

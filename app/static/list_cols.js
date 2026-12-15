@@ -22,6 +22,7 @@ const LIST_COLS = [
   {id:'user',     label:'User',      align:'left'},
   {id:'date',     label:'Date/Time', align:'left'},
   {id:'name',     label:'Title',     align:'left'},
+  {id:'type',     label:'Type',      align:'left'},
   {id:'dist',     label:'Dist',      align:'right', unit:'dist'},
   {id:'active',   label:'MovTime',   align:'right'},
   {id:'duration', label:'Duration',  align:'right'},

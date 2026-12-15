@@ -8,8 +8,8 @@
 // {metric} stub, so restore a real one rather than depending on load order.
 U = makeUnits(false);
 
-test('list_cols: the canonical 16 columns, in order', function () {
-  eq(LIST_COL_IDS, ['user','date','name','dist','active','duration','climb','mvspd',
+test('list_cols: the canonical 17 columns, in order', function () {
+  eq(LIST_COL_IDS, ['user','date','name','type','dist','active','duration','climb','mvspd',
                     'avgspd','hr','maxhr','power','cadence','calories','suffer','pace']);
 });
 
@@ -19,6 +19,7 @@ test('list_cols: labels match what the picker shows', function () {
   eq(byId.user, 'User');
   eq(byId.date, 'Date/Time');
   eq(byId.name, 'Title');
+  eq(byId.type, 'Type');
   eq(byId.active, 'MovTime');
   eq(byId.duration, 'Duration');
   eq(byId.climb, 'Ascent');
@@ -36,7 +37,7 @@ test('list_cols: only the measured columns carry a unit', function () {
 test('list_cols: time and count columns are right-aligned, text columns left', function () {
   var left = LIST_COLS.filter(function (c) { return c.align === 'left'; })
                       .map(function (c) { return c.id; });
-  eq(left, ['user','date','name']);
+  eq(left, ['user','date','name','type']);
 });
 
 test('buildListCols: a page supplies widths, sorts and renderers by id', function () {
@@ -55,10 +56,19 @@ test('buildListCols: a page supplies widths, sorts and renderers by id', functio
 
 test('buildListCols: a column the page cannot fill still exists, rendering an em-dash', function () {
   var cols = buildListCols({ w: {}, render: {} });
-  eq(cols.length, 16, 'every column is still offered');
+  eq(cols.length, 17, 'every column is still offered');
   var pace = cols.filter(function (c) { return c.id === 'pace'; })[0];
   eq(pace.render({anything: 1}), '—');
   eq(pace.sort, '', 'unsortable without a supplied sort key');
+});
+
+test('list_cols: Type sits with the other text columns, before Dist', function () {
+  // It describes the activity, so it belongs beside Title rather than out
+  // among the measured columns.
+  eq(LIST_COL_IDS.indexOf('type'), LIST_COL_IDS.indexOf('name') + 1);
+  ok(LIST_COL_IDS.indexOf('type') < LIST_COL_IDS.indexOf('dist'));
+  eq(LIST_COLS.filter(function (c) { return c.id === 'type'; })[0].unit, undefined,
+     'Type is not a measured value, so it carries no unit');
 });
 
 test('buildListCols: fallbackW covers ids the page omits', function () {
