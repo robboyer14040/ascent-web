@@ -142,14 +142,24 @@
     // X-axis tick formatter (days-since-epoch → date string)
     const spanDays = scatterPts.length > 1
       ? scatterPts[scatterPts.length - 1].x - scatterPts[0].x : 30;
+
+    // Years are only worth the space when they distinguish something. If every
+    // activity shown is from one year, repeating it on each tick says nothing —
+    // except on a tick that falls outside that year, where it is the whole point.
+    const yearOf    = day => new Date(day * DAY_S * 1000).getUTCFullYear();
+    const firstYear = scatterPts.length ? yearOf(scatterPts[0].x) : null;
+    const lastYear  = scatterPts.length ? yearOf(scatterPts[scatterPts.length - 1].x) : null;
+    const oneYear   = firstYear !== null && firstYear === lastYear;
+
     // x values are whole days since the epoch, i.e. UTC midnights. Formatting
     // them in local time slips them back a day west of Greenwich, which renamed
     // a tick sitting on Jul 1 to "Jun".
     function tickFmt(v) {
       const d = new Date(v * DAY_S * 1000);
-      return spanDays > 300
-        ? d.toLocaleDateString('en-US', { month: 'short', year: '2-digit', timeZone: 'UTC' })
-        : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+      const opts = { timeZone: 'UTC', month: 'short' };
+      if (spanDays <= 70) opts.day = 'numeric';          // day ticks name their day
+      if (!oneYear || yearOf(v) !== firstYear) opts.year = '2-digit';
+      return d.toLocaleDateString('en-US', opts);
     }
 
     // Day numbers of the first of each month in view. A linear axis spaces its
