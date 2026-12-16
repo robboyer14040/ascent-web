@@ -120,16 +120,21 @@ async function run() {
 
   if (d.error) { $('out').innerHTML = `<div class="err">${d.error}</div>`; return; }
 
-  const dCount = d.strava.count - d.ascent.count;
-  const dDist  = d.strava.distance_mi - d.ascent.distance_mi;
-  const same   = dCount === 0 && Math.abs(dDist) < 0.5;
+  // Always Ascent minus Strava, with an explicit sign: without one, "3
+  // activities" reads as "3 missing" when Ascent in fact holds 3 more.
+  const dCount = d.ascent.count - d.strava.count;
+  const dDist  = d.ascent.distance_mi - d.strava.distance_mi;
+  const same   = dCount === 0 && Math.abs(dDist) < 0.05;
+  const signed = (n, dec) => (n > 0 ? '+' : n < 0 ? '−' : '') + fmt(Math.abs(n), dec);
 
   let html = `<div class="card"><h2>${d.year} — Strava vs Ascent</h2><div class="cmp">
     ${tile('Strava', fmt(d.strava.count), `${fmt(d.strava.distance_mi,1)} mi · ${fmt(d.strava.moving_h,1)} h`)}
     ${tile('Ascent', fmt(d.ascent.count), `${fmt(d.ascent.distance_mi,1)} mi`)}
-    ${tile('Difference', (dCount>0?'−':'') + fmt(Math.abs(dCount)) + ' activities',
-           (dDist>0?'−':'') + fmt(Math.abs(dDist),1) + ' mi', same ? 'match' : 'delta')}
-  </div></div>`;
+    ${tile('Ascent − Strava', same ? 'match' : signed(dCount) + ' activities',
+           same ? 'the two agree' : signed(dDist,1) + ' mi',
+           same ? 'match' : (dDist < 0 ? 'delta' : ''))}
+  </div>
+  <div class="why" style="margin-top:.8rem">Ascent's figure counts every activity type for this athlete. The Summary page shows less whenever its sport selector is set to a subset rather than “All activity types”.</div></div>`;
 
   if (same && !d.missing.length) {
     html += `<div class="card"><div class="empty">The two agree — every Strava activity for ${d.year} is in Ascent.</div></div>`;
