@@ -145,7 +145,9 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border2);col
             <span class="sport-sel-caret">&#9662;</span>
           </button>
           <div class="sport-sel-menu" id="sportSelMenu">
-            <label class="sport-sel-opt"><input type="checkbox" id="sportAll" checked onchange="onSportAllChange()">All activity types</label>
+            <label class="sport-sel-opt"><input type="checkbox" id="sportAll" checked onchange="onSportMetaChange('all')">All activity types</label>
+            <label class="sport-sel-opt" id="sportCycleOpt"><input type="checkbox" id="sportCycle" onchange="onSportMetaChange('cycle')">All cycling</label>
+            <label class="sport-sel-opt" id="sportWalkOpt"><input type="checkbox" id="sportWalk" onchange="onSportMetaChange('walk')">All walks and hikes</label>
             <div class="sport-sel-div"></div>
             {% for t in activity_types %}<label class="sport-sel-opt"><input type="checkbox" class="sport-chk" value="{{ t }}" onchange="onSportChange()">{{ t }}</label>
             {% endfor %}
@@ -349,7 +351,8 @@ document.addEventListener('click', e => {
 function renderSportLabel() {
   const el = document.getElementById('sportSelLabel');
   if (!el) return;
-  if (!_selTypes.length) { el.textContent = 'All activity types'; return; }
+  const meta = _activeMeta();
+  if (meta) { el.textContent = SPORT_META[meta].label; return; }
   el.textContent = _selTypes.join(', ');
   if (el.scrollWidth <= el.clientWidth) return;
   for (let n = _selTypes.length - 1; n >= 1; n--) {
@@ -359,10 +362,48 @@ function renderSportLabel() {
   el.textContent = _selTypes[0] + ', …';
 }
 
+// Shorthands for the groupings worth one click. Naming a type the athlete has
+// never recorded is harmless — each group is intersected with the menu.
+const SPORT_META = {
+  all:   { id: 'sportAll',   label: 'All activity types',  types: null },  // null = every type
+  cycle: { id: 'sportCycle', label: 'All cycling',         types: ['EBikeRide','EMountainBikeRide','GravelRide','VirtualRide'] },
+  walk:  { id: 'sportWalk',  label: 'All walks and hikes', types: ['Hike','Walk'] },
+};
+
+function _allSportTypes() {
+  return [...document.querySelectorAll('.sport-chk')].map(c => c.value);
+}
+function _metaTypes(key) {
+  const def = SPORT_META[key];
+  if (!def.types) return _allSportTypes();
+  const have = new Set(_allSportTypes());
+  return def.types.filter(t => have.has(t));
+}
+function _sameSet(a, b) {
+  return a.length === b.length && a.every(x => b.includes(x));
+}
+
+// Which grouping the current selection exactly is, if any. No selection means
+// no filter, which is the same thing as every type.
+function _activeMeta() {
+  if (!_selTypes.length || _sameSet(_selTypes, _allSportTypes())) return 'all';
+  for (const key of ['cycle', 'walk']) {
+    const g = _metaTypes(key);
+    if (g.length && _sameSet(_selTypes, g)) return key;
+  }
+  return null;
+}
+
 function syncSportChecks() {
-  const all = document.getElementById('sportAll');
-  if (all) all.checked = !_selTypes.length;
-  document.querySelectorAll('.sport-chk').forEach(c => { c.checked = _selTypes.includes(c.value); });
+  const meta = _activeMeta();
+  Object.entries(SPORT_META).forEach(([key, def]) => {
+    const el = document.getElementById(def.id);
+    if (el) el.checked = (meta === key);
+  });
+  // A grouping ticks the types it covers, so the list shows what is actually
+  // included rather than leaving the reader to work it out.
+  const covered = meta ? _metaTypes(meta) : _selTypes;
+  document.querySelectorAll('.sport-chk').forEach(c => { c.checked = covered.includes(c.value); });
   renderSportLabel();
 }
 
@@ -372,14 +413,20 @@ function applySportFilter() {
   loadRecent();
 }
 
-function onSportAllChange() {
-  _selTypes = [];
+function onSportMetaChange(key) {
+  // Unticking a grouping would leave nothing selected, which filters everything
+  // out; fall back to the whole list instead.
+  const el = document.getElementById(SPORT_META[key].id);
+  _selTypes = (key === 'all' || (el && !el.checked)) ? [] : _metaTypes(key);
   syncSportChecks();
   applySportFilter();
 }
 
 function onSportChange() {
-  _selTypes = [...document.querySelectorAll('.sport-chk')].filter(c => c.checked).map(c => c.value);
+  const picked = [...document.querySelectorAll('.sport-chk')].filter(c => c.checked).map(c => c.value);
+  // Every box ticked is the same as no filter; store it that way so the button
+  // reads "All activity types" instead of naming all eight.
+  _selTypes = _sameSet(picked, _allSportTypes()) ? [] : picked;
   syncSportChecks();
   applySportFilter();
 }
@@ -1081,6 +1128,14 @@ async function loadZoneCharts() {
     if (rs && re) customRange = { start: rs, end: re };
   }
   renderTimeSelectors();
+
+  // A grouping the athlete has no activities for is noise in the menu
+  ['cycle', 'walk'].forEach(key => {
+    if (!_metaTypes(key).length) {
+      const opt = document.getElementById(SPORT_META[key].id + 'Opt');
+      if (opt) opt.style.display = 'none';
+    }
+  });
 
   // Restore sport filter, keeping only types that still exist in the menu
   const known = new Set([...document.querySelectorAll('.sport-chk')].map(c => c.value));
