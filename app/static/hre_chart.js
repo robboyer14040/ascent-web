@@ -82,13 +82,10 @@
     const noDataEl = document.getElementById('hreNoData');
     const descEl   = document.getElementById('hreDesc');
 
-    // Section title: include period label (matches zone chart style)
-    const periodLabel = typeof getPeriodLabel === 'function' ? getPeriodLabel() : '';
-    const typeLabel   = selectedTypeLabel();
-    const modeLabel   = metric === 'power' ? 'Power÷HR' : 'Speed÷HR';
-    if (titleEl)
-      titleEl.textContent =
-        `HR Efficiency — ${modeLabel}${typeLabel}${periodLabel ? ' — ' + periodLabel : ''}`;
+    // No period here: the Distance & Ascent heading states it once for the page.
+    const typeLabel = selectedTypeLabel();
+    const modeLabel = metric === 'power' ? 'Power÷HR' : 'Speed÷HR';
+    if (titleEl) titleEl.textContent = `HR Efficiency — ${modeLabel}${typeLabel}`;
 
     if (descEl) {
       descEl.textContent = metric === 'power'

@@ -153,17 +153,14 @@
 
   window.loadFingerprintChart = async function () {
     const params      = typeof getFilterParams === 'function' ? getFilterParams() : '';
-    const periodLabel = typeof getPeriodLabel  === 'function' ? getPeriodLabel()  : '';
 
     const titleEl  = document.getElementById('fingerprintTitle');
     const noDataEl = document.getElementById('fingerprintNoData');
     const noHREl   = document.getElementById('fingerprintNoHR');
     const canvas   = document.getElementById('fingerprintChart');
 
-    if (titleEl)
-      titleEl.textContent = periodLabel
-        ? `Training Fingerprint — ${periodLabel}`
-        : 'Training Fingerprint';
+    // No period here: the Distance & Ascent heading states it once for the page.
+    if (titleEl) titleEl.textContent = 'Training Fingerprint';
 
     if (_fpChart) { _fpChart.destroy(); _fpChart = null; }
     if (noHREl)   noHREl.style.display = 'none';

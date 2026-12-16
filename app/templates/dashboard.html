@@ -23,6 +23,7 @@ nav{display:flex;align-items:center;gap:0;padding:0 12px;height:44px;background:
 .nav-btn.nav-active{color:var(--text);font-weight:700}
 .spacer{flex:1}
 .container{max-width:1200px;margin:0 auto;padding:1.5rem}
+.grid-title{font-size:.95rem;font-weight:600;margin-bottom:.75rem}
 .stat-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:.75rem;margin-bottom:1.5rem}
 .card{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:1.1rem}
 .card-label{font-size:.7rem;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin-bottom:.3rem}
@@ -122,6 +123,7 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border2);col
   {% endif %}
 
   <!-- All-time stats -->
+  <h2 class="grid-title">Overall Totals</h2>
   <div class="stat-grid">
     <div class="card"><div class="card-label">Activities</div><div class="card-val">{{ stats.get("total_activities",0)|int }}</div></div>
     <div class="card" id="stat-distance" data-mi="{{ stats.get('total_distance_mi',0) }}" data-km="{{ stats.get('total_distance_km',0) }}"><div class="card-label">Distance</div><div class="card-val">{{ stats.get("total_distance_mi",0) }}</div><div class="card-sub">{{ stats.get("total_distance_km",0) }} km</div></div>
@@ -939,7 +941,6 @@ function buildZoneChart(canvasId, labels, data, colors) {
 
 async function loadZoneCharts() {
   const params = getFilterParams();
-  const label  = getPeriodLabel();
 
   // ── Step 1: check for activities missing GPS points ───────────────────────
   const missingUrl = `/api/stats/missing-points${params}`;
@@ -1004,8 +1005,8 @@ async function loadZoneCharts() {
     data = await r.json();
   } catch(e) { return; }
 
-  document.getElementById('zoneSectionTitle').textContent =
-    label ? `Time in Zone — ${label}` : 'Time in Zone';
+  // No period here: the Distance & Ascent heading states it once for the page.
+  document.getElementById('zoneSectionTitle').textContent = 'Time in Zone';
 
   // HR zones
   const hrNoData = document.getElementById('hrZoneNoData');
