@@ -59,6 +59,24 @@ tr:hover td{background:var(--nav-hover)}
 .ps-val{font-size:1.2rem;font-weight:700}
 .ps-sub{font-size:.7rem;color:var(--muted);margin-top:.1rem}
 select.filter-sel{background:var(--surface2);border:1px solid var(--border2);color:var(--text);border-radius:6px;padding:.3rem .6rem;font-size:.8rem}
+/* custom date range */
+.time-sel{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+.range-text{font-size:.85rem;font-weight:600}
+.cr-backdrop{display:none;position:fixed;inset:0;z-index:200;background:rgba(0,0,0,.55);
+  align-items:center;justify-content:center;padding:1rem}
+.cr-backdrop.open{display:flex}
+.cr-modal{background:var(--surface);border:1px solid var(--border2);border-radius:12px;
+  padding:1.1rem 1.2rem;width:100%;max-width:360px;box-shadow:0 12px 40px rgba(0,0,0,.5)}
+.cr-modal h3{font-size:.95rem;font-weight:600;margin-bottom:.9rem}
+.cr-field{display:flex;align-items:center;justify-content:space-between;gap:.75rem;margin-bottom:.7rem}
+.cr-field label{font-size:.82rem;color:var(--muted)}
+.cr-field input{background:var(--surface2);border:1px solid var(--border2);color:var(--text);
+  border-radius:6px;padding:.35rem .5rem;font-size:.85rem;font-family:inherit;color-scheme:dark}
+[data-theme="light"] .cr-field input{color-scheme:light}
+@media(prefers-color-scheme:light){:root:not([data-theme]) .cr-field input{color-scheme:light}}
+.cr-err{font-size:.78rem;color:#fca5a5;min-height:1.1em;margin-bottom:.5rem}
+.cr-actions{display:flex;align-items:center;gap:.5rem;margin-top:.4rem}
+.cr-actions .spacer{flex:1}
 /* sport (activity type) multi-select */
 .sport-sel{position:relative}
 .sport-sel-btn{display:flex;align-items:center;gap:.4rem;max-width:230px;background:var(--surface2);border:1px solid var(--border2);color:var(--text);border-radius:6px;padding:.3rem .6rem;font-size:.8rem;font-family:inherit;cursor:pointer}
@@ -132,6 +150,7 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border2);col
             {% endfor %}
           </div>
         </div>
+        <div class="time-sel" id="defaultTimeSel">
         <div class="period-toggle">
           <button class="period-btn" data-period="week" onclick="setPeriod('week')">Week</button>
           <button class="period-btn active" data-period="month" onclick="setPeriod('month')">Month</button>
@@ -150,6 +169,27 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border2);col
           <option value="">All years</option>
           {% for y in years %}<option value="{{ y }}">{{ y }}</option>{% endfor %}
         </select>
+        <button class="btn btn-ghost" onclick="openCustomRange()">Custom…</button>
+        </div>
+        <div class="time-sel" id="customTimeSel" style="display:none">
+          <span class="range-text" id="rangeText"></span>
+          <button class="btn btn-ghost" onclick="openCustomRange()">Edit…</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="cr-backdrop" id="crBackdrop" onclick="closeCustomRange()">
+      <div class="cr-modal" onclick="event.stopPropagation()">
+        <h3>Custom date range</h3>
+        <div class="cr-field"><label for="crStart">Start</label><input type="date" id="crStart"></div>
+        <div class="cr-field"><label for="crEnd">End</label><input type="date" id="crEnd"></div>
+        <div class="cr-err" id="crErr"></div>
+        <div class="cr-actions">
+          <button class="btn btn-ghost" id="crClear" onclick="clearCustomRange()" style="display:none">Clear</button>
+          <span class="spacer"></span>
+          <button class="btn btn-ghost" onclick="closeCustomRange()">Cancel</button>
+          <button class="btn" style="background:var(--accent);color:#fff" onclick="applyCustomRange()">Apply</button>
+        </div>
       </div>
     </div>
 
@@ -344,12 +384,88 @@ function onSportChange() {
   applySportFilter();
 }
 
+// ── Custom date range ─────────────────────────────────────────────────────────
+// null = use the Week/Month/Year selectors; {start,end} = ISO dates, inclusive.
+let customRange = null;
+
+function _mdy(iso) {            // "2025-07-01" → Date in LOCAL time
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(y, m - 1, d); // not new Date(iso): that parses as UTC and can slip a day
+}
+function rangeText() {
+  if (!customRange) return '';
+  const fmt = iso => _mdy(iso).toLocaleDateString('en-US',
+    {weekday: 'long', month: 'long', day: 'numeric', year: 'numeric'});
+  return `${fmt(customRange.start)} to ${fmt(customRange.end)}`;
+}
+
+// Swap the default selectors for the range text, or back again.
+function renderTimeSelectors() {
+  const def = document.getElementById('defaultTimeSel');
+  const cus = document.getElementById('customTimeSel');
+  if (!def || !cus) return;
+  def.style.display = customRange ? 'none' : 'flex';
+  cus.style.display = customRange ? 'flex' : 'none';
+  if (customRange) document.getElementById('rangeText').textContent = rangeText();
+}
+
+function openCustomRange() {
+  const today = new Date();
+  const maxDate = `${today.getFullYear()}-12-31`;   // no year beyond the current one
+  const s = document.getElementById('crStart'), e = document.getElementById('crEnd');
+  s.max = maxDate; e.max = maxDate;
+  if (customRange) { s.value = customRange.start; e.value = customRange.end; }
+  else {
+    const iso = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+    const from = new Date(today); from.setMonth(from.getMonth() - 1);
+    s.value = iso(from); e.value = iso(today);
+  }
+  document.getElementById('crErr').textContent = '';
+  document.getElementById('crClear').style.display = customRange ? '' : 'none';
+  document.getElementById('crBackdrop').classList.add('open');
+}
+
+function closeCustomRange() {
+  document.getElementById('crBackdrop').classList.remove('open');
+}
+
+function applyCustomRange() {
+  const start = document.getElementById('crStart').value;
+  const end   = document.getElementById('crEnd').value;
+  const err   = document.getElementById('crErr');
+  const thisYear = new Date().getFullYear();
+  if (!start || !end)                 { err.textContent = 'Pick both a start and an end date.'; return; }
+  if (start > end)                    { err.textContent = 'The start date must not be after the end date.'; return; }
+  if (_mdy(start).getFullYear() > thisYear || _mdy(end).getFullYear() > thisYear) {
+    err.textContent = `Dates after ${thisYear} are not available.`; return;
+  }
+  customRange = { start, end };
+  _uiPrefsSet('dash-range', `${start}..${end}`);
+  closeCustomRange();
+  renderTimeSelectors();
+  loadChart(false);
+}
+
+function clearCustomRange() {
+  customRange = null;
+  _uiPrefsSet('dash-range', '');
+  closeCustomRange();
+  renderTimeSelectors();
+  loadChart(false);
+}
+
 // ── Filter params ─────────────────────────────────────────────────────────────
 function getFilterParams() {
   const year  = selVal('yearSel');
   const month = selVal('monthSel');
   const week  = selVal('weekSel');
   const p = [];
+  if (customRange) {
+    p.push(`start=${customRange.start}`, `end=${customRange.end}`);
+    const tq0 = typesQuery();
+    if (tq0) p.push(tq0);
+    return '?' + p.join('&');
+  }
   if (currentPeriod === 'week' && week) {
     p.push(`week_start=${week}`);
   } else if (currentPeriod === 'month') {
@@ -366,6 +482,7 @@ function getFilterParams() {
 }
 
 function getPeriodLabel() {
+  if (customRange) return rangeText();
   const year  = selVal('yearSel');
   const month = selVal('monthSel');
   const week  = selVal('weekSel');
@@ -477,7 +594,26 @@ async function loadChart(save = true) {
   const label = getPeriodLabel();
   let titleBase, data;
 
-  if (currentPeriod === 'week') {
+  if (customRange) {
+    // The server picks day/month/year buckets to suit the span and says which.
+    const tq = typesQuery();
+    const r = await fetch(`/api/stats/range?start=${customRange.start}&end=${customRange.end}`
+                          + (tq ? '&' + tq : ''));
+    const payload = await r.json();
+    data = payload.rows || [];
+    const BY = {day: 'by Day', month: 'by Month', year: 'by Year'};
+    titleBase = `Distance & Ascent ${BY[payload.granularity] || 'by Day'}`;
+    // A range crossing New Year has two Julys, so month labels carry the year.
+    const spansYears = customRange.start.slice(0, 4) !== customRange.end.slice(0, 4);
+    const labelOf = {
+      day:   d => dayLabel(d.day),
+      month: d => spansYears ? `${monthLabel(d.month)} ${d.month.slice(2, 4)}`
+                             : monthLabel(d.month),
+      year:  d => d.year,
+    }[payload.granularity] || (d => d.day);
+    buildChart(data.map(labelOf), data);
+
+  } else if (currentPeriod === 'week') {
     titleBase = 'Distance & Ascent by Day';
     const week = selVal('weekSel');
     if (!week) { buildChart([], []); updatePeriodStats([]); loadZoneCharts(); return; }
@@ -718,6 +854,7 @@ function buildChart(labels, data) {
         },
       },
       onClick: (evt, elements) => {
+        if (customRange) return;   // the period selectors are hidden; nothing to drill into
         if (!elements.length) return;
         const idx = elements[0].index;
         const d = currentData?.[idx];
@@ -746,7 +883,7 @@ function buildChart(labels, data) {
       },
       onHover: (evt, elements) => {
         const canvas = evt.native?.target;
-        if (canvas) canvas.style.cursor = elements.length ? 'pointer' : 'default';
+        if (canvas) canvas.style.cursor = (elements.length && !customRange) ? 'pointer' : 'default';
       },
     },
   });
@@ -937,6 +1074,15 @@ async function loadZoneCharts() {
     monthSel.style.display = '';
   }
   document.querySelectorAll('.period-btn').forEach(b => b.classList.toggle('active', b.dataset.period === savedPeriod));
+
+  // Restore a saved custom range before the first load so it wins over the
+  // Week/Month/Year selectors, exactly as it does after it is applied.
+  const savedRange = String(_uiPrefsGet('dash-range', '') || '');
+  if (savedRange.includes('..')) {
+    const [rs, re] = savedRange.split('..');
+    if (rs && re) customRange = { start: rs, end: re };
+  }
+  renderTimeSelectors();
 
   // Restore sport filter, keeping only types that still exist in the menu
   const known = new Set([...document.querySelectorAll('.sport-chk')].map(c => c.value));

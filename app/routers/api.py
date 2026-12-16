@@ -64,40 +64,56 @@ async def daily_month_stats(request: Request, year: int = Query(...), month: int
     return db_getter().get_daily_totals_for_month(user_id=uid, year=year, month=month,
                                                   activity_types=_types(types))
 
+@router.get("/stats/range")
+async def range_stats(request: Request, start: str = Query(...), end: str = Query(...),
+                      types: Optional[str] = Query(None)):
+    """Totals for an inclusive custom date range, bucketed by day/month/year."""
+    uid = require_user(request)
+    return db_getter().get_range_totals(user_id=uid, start=start, end=end,
+                                        activity_types=_types(types))
+
 @router.get("/stats/zones")
 async def zone_stats(request: Request, year: Optional[int] = Query(None),
                      month: Optional[int] = Query(None), week_start: Optional[str] = Query(None),
-                     types: Optional[str] = Query(None)):
+                     types: Optional[str] = Query(None),
+                     start: Optional[str] = Query(None), end: Optional[str] = Query(None)):
     uid = require_user(request)
     return db_getter().get_zone_time(user_id=uid, year=year, month=month, week_start=week_start,
-                                     activity_types=_types(types))
+                                     activity_types=_types(types), start=start, end=end)
 
 @router.get("/stats/fingerprint")
 async def fingerprint_stats(request: Request, year: Optional[int] = Query(None),
                              month: Optional[int] = Query(None),
                              week_start: Optional[str] = Query(None),
                              skip_zones: bool = Query(False),
-                             types: Optional[str] = Query(None)):
+                             types: Optional[str] = Query(None),
+                             start: Optional[str] = Query(None),
+                             end: Optional[str] = Query(None)):
     uid = require_user(request)
     return db_getter().get_fingerprint_data(user_id=uid, year=year, month=month, week_start=week_start,
-                                            skip_zones=skip_zones, activity_types=_types(types))
+                                            skip_zones=skip_zones, activity_types=_types(types),
+                                            start=start, end=end)
 
 @router.get("/stats/hre")
 async def hre_stats(request: Request, year: Optional[int] = Query(None),
                     month: Optional[int] = Query(None),
                     week_start: Optional[str] = Query(None),
-                    types: Optional[str] = Query(None)):
+                    types: Optional[str] = Query(None),
+                    start: Optional[str] = Query(None),
+                    end: Optional[str] = Query(None)):
     uid = require_user(request)
     return db_getter().get_hre_data(user_id=uid, year=year, month=month, week_start=week_start,
-                                    activity_types=_types(types))
+                                    activity_types=_types(types), start=start, end=end)
 
 @router.get("/stats/missing-points")
 async def missing_points(request: Request, year: Optional[int] = Query(None),
                          month: Optional[int] = Query(None), week_start: Optional[str] = Query(None),
-                         types: Optional[str] = Query(None)):
+                         types: Optional[str] = Query(None),
+                         start: Optional[str] = Query(None), end: Optional[str] = Query(None)):
     uid = require_user(request)
     return db_getter().get_activities_missing_points(user_id=uid, year=year, month=month,
-                                                     week_start=week_start, activity_types=_types(types))
+                                                     week_start=week_start, activity_types=_types(types),
+                                                     start=start, end=end)
 
 
 @router.get("/activities/{activity_id}/geojson")

@@ -1143,11 +1143,81 @@ class AscentDB:
                                 day_map.get((d0 + timedelta(days=i)).isoformat()))
                 for i in range(days_in_month)]
 
+    def get_range_totals(self, user_id: int, start: str, end: str,
+                         activity_types: Optional[list] = None) -> dict:
+        """Totals for an inclusive custom date range, bucketed to suit its span.
+
+        A fortnight wants day bars and a decade wants year bars, so the bucket
+        is chosen here and named in the result; the caller labels the axis from
+        `granularity` rather than guessing. Day buckets are gap-filled so an
+        idle day is a zero rather than a missing bar, matching the week view.
+        """
+        from datetime import date, timedelta
+        d0, d1 = date.fromisoformat(start), date.fromisoformat(end)
+        if d1 < d0:
+            d0, d1 = d1, d0
+        span = (d1 - d0).days + 1
+
+        ldt = self._local_dt()
+        if span <= 62:
+            gran, key_sql = "day", f"date({ldt})"
+        elif span <= 760:
+            gran, key_sql = "month", f"strftime('%Y-%m', {ldt})"
+        else:
+            gran, key_sql = "year", f"strftime('%Y', {ldt})"
+
+        where  = f"WHERE user_id = ? AND date({ldt}) BETWEEN ? AND ?"
+        params = [user_id, d0.isoformat(), d1.isoformat()]
+        type_frag, type_params = self._type_filter_sql(activity_types)
+        if type_frag:
+            where += " AND " + type_frag
+            params += type_params
+
+        rows = self._con.execute(f"""
+            SELECT {key_sql}             AS bucket,
+                   COUNT(*)              AS count,
+                   COUNT(DISTINCT date({ldt})) AS active_days,
+                   SUM(distance_mi)      AS dist_mi,
+                   SUM(src_total_climb)  AS climb_ft,
+                   SUM(src_moving_time_s) AS moving_s,
+                   MAX(src_total_climb)  AS max_climb_ft,
+                   AVG(CASE WHEN src_avg_power     > 0 THEN src_avg_power     END) AS avg_power_w,
+                   AVG(CASE WHEN src_avg_heartrate > 0 THEN src_avg_heartrate END) AS avg_hr
+            FROM activities
+            {where}
+            GROUP BY bucket
+            ORDER BY bucket ASC
+        """, params).fetchall()
+
+        def entry(bucket, r):
+            return {
+                gran:           bucket,
+                "count":        r["count"] if r else 0,
+                "active_days":  (1 if r else 0) if gran == "day" else (r["active_days"] if r else 0),
+                "dist_mi":      (r["dist_mi"]  or 0) if r else 0,
+                "climb_ft":     (r["climb_ft"] or 0) if r else 0,
+                "active_h":     ((r["moving_s"] or 0) if r else 0) / 3600,
+                "max_climb_ft": round((r["max_climb_ft"] or 0) if r else 0),
+                "avg_power_w":  round((r["avg_power_w"]  or 0) if r else 0),
+                "avg_hr":       round((r["avg_hr"]       or 0) if r else 0),
+            }
+
+        if gran == "day":
+            found = {r["bucket"]: r for r in rows}
+            out = [entry(d, found.get(d)) for d in
+                   ((d0 + timedelta(days=i)).isoformat() for i in range(span))]
+        else:
+            out = [entry(r["bucket"], r) for r in rows]
+
+        return {"granularity": gran, "rows": out}
+
     def get_activities_missing_points(self, user_id: int,
                                        year: Optional[int] = None,
                                        month: Optional[int] = None,
                                        week_start: Optional[str] = None,
-                                       activity_types: Optional[list] = None) -> dict:
+                                       activity_types: Optional[list] = None,
+                                       start: Optional[str] = None,
+                                       end: Optional[str] = None) -> dict:
         """Return IDs of activities that have no local points but have a Strava ID to fetch from."""
         where_parts = [
             "user_id = ?",
@@ -1157,6 +1227,11 @@ class AscentDB:
         ]
         params: list = [user_id]
         ldt = self._local_dt()
+        if start and end:
+            # A custom range replaces the year/month/week selectors entirely.
+            where_parts.append(f"date({ldt}) BETWEEN ? AND ?")
+            params.extend([start, end])
+            year = month = week_start = None
         if year:
             where_parts.append(f"strftime('%Y', {ldt}) = ?")
             params.append(str(year))
@@ -1180,7 +1255,9 @@ class AscentDB:
 
     def get_zone_time(self, user_id: int, year: Optional[int] = None, month: Optional[int] = None,
                       week_start: Optional[str] = None,
-                      activity_types: Optional[list] = None) -> dict:
+                      activity_types: Optional[list] = None,
+                      start: Optional[str] = None,
+                      end: Optional[str] = None) -> dict:
         """Return time (minutes) spent in each HR and power zone for the given filter.
 
         HR zones use % of max_hr (Garmin 5-zone model).
@@ -1198,6 +1275,10 @@ class AscentDB:
         ]
         params: list = [user_id]
         ldt = self._local_dt("a.creation_time_s", "a.seconds_from_gmt_at_sync")
+        if start and end:
+            where_parts.append(f"date({ldt}) BETWEEN ? AND ?")
+            params.extend([start, end])
+            year = month = week_start = None
         if year:
             where_parts.append(f"strftime('%Y', {ldt}) = ?")
             params.append(str(year))
@@ -1266,7 +1347,9 @@ class AscentDB:
                               month: Optional[int] = None,
                               week_start: Optional[str] = None,
                               skip_zones: bool = False,
-                              activity_types: Optional[list] = None) -> dict:
+                              activity_types: Optional[list] = None,
+                              start: Optional[str] = None,
+                              end: Optional[str] = None) -> dict:
         """Compute Training Fingerprint scores (0–100) for the given period.
 
         Dimensions:
@@ -1284,7 +1367,17 @@ class AscentDB:
         params: list = [user_id]
 
         ldt = self._local_dt()
-        if week_start:
+        span_days = None
+        if start and end:
+            from datetime import date as _d
+            a, b = _d.fromisoformat(start), _d.fromisoformat(end)
+            if b < a:
+                a, b = b, a
+            span_days = (b - a).days + 1
+            where_parts.append(f"date({ldt}) BETWEEN ? AND ?")
+            params.extend([start, end])
+            week_start = month = year = None
+        elif week_start:
             from datetime import date, timedelta
             week_end = (date.fromisoformat(week_start) + timedelta(days=6)).isoformat()
             where_parts.append(f"date({ldt}) BETWEEN ? AND ?")
@@ -1323,7 +1416,9 @@ class AscentDB:
         cur_active = int(row["active_days"] or 0)
 
         # ── days in period (for consistency) ────────────────────────────────
-        if week_start:
+        if span_days:
+            period_days = span_days
+        elif week_start:
             period_days = 7
         elif month and year:
             period_days = _cal.monthrange(year, month)[1]
@@ -1342,7 +1437,13 @@ class AscentDB:
         consistency = min(100.0, cur_active / period_days * 100)
 
         # ── all-time normalization: same granularity ─────────────────────────
-        if week_start:
+        if span_days:
+            # No natural grain for an arbitrary range, so normalise against
+            # whichever regular period is closest in length to it.
+            norm_group = (f"strftime('%Y-%W', {ldt})" if span_days <= 10
+                          else f"strftime('%Y-%m', {ldt})" if span_days <= 45
+                          else f"strftime('%Y', {ldt})")
+        elif week_start:
             norm_group = f"strftime('%Y-%W', {ldt})"
         elif month and year:
             norm_group = f"strftime('%Y-%m', {ldt})"
@@ -1399,7 +1500,8 @@ class AscentDB:
             profile = self.get_user_profile(user_id)
             if profile.get("max_hr"):
                 zone_data = self.get_zone_time(user_id, year=year, month=month, week_start=week_start,
-                                               activity_types=activity_types)
+                                               activity_types=activity_types,
+                                               start=start, end=end)
                 hr_zones  = zone_data.get("hr_zones_min", [0] * 5)
                 total     = sum(hr_zones)
                 if total > 0:
@@ -1468,7 +1570,9 @@ class AscentDB:
                      year: Optional[int] = None,
                      month: Optional[int] = None,
                      week_start: Optional[str] = None,
-                     activity_types: Optional[list] = None) -> list[dict]:
+                     activity_types: Optional[list] = None,
+                     start: Optional[str] = None,
+                     end: Optional[str] = None) -> list[dict]:
         """Return per-activity Heart Rate Efficiency data for the trend chart.
 
         Returns both speed-based (hre_speed = speed_mph / hr) and power-based
@@ -1488,6 +1592,11 @@ class AscentDB:
         )
 
         ldt = self._local_dt("COALESCE(creation_time_override_s, creation_time_s)")
+
+        if start and end:
+            where_parts.append(f"date({ldt}) BETWEEN ? AND ?")
+            params.extend([start, end])
+            year = month = week_start = None
 
         if year:
             where_parts.append(f"strftime('%Y', {ldt}) = ?")

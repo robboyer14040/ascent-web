@@ -118,6 +118,10 @@
     const tq  = typeof typesQuery === 'function' ? typesQuery() : '';
     const amp = tq ? '&' + tq : '';
 
+    // A custom range is one window, not a series of weeks or months.
+    const cr = typeof customRange !== 'undefined' ? customRange : null;
+    if (cr) return [`?start=${cr.start}&end=${cr.end}${amp}`];
+
     if (period === 'week') {
       const week = _sel('weekSel');
       return week ? [`?week_start=${week}${amp}`] : [];
