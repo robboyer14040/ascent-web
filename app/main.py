@@ -139,7 +139,7 @@ def type_badge(t):
 
 templates.env.filters["fmt_date"]   = fmt_date
 templates.env.filters["type_badge"] = type_badge
-templates.env.globals["app_version"] = "v0.7.521"
+templates.env.globals["app_version"] = "v0.7.522"
 
 # ── wire routers ──────────────────────────────────────────────────────────────
 activities.db_getter = get_db

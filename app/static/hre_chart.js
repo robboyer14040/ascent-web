@@ -46,32 +46,11 @@
       { month: 'short', day: 'numeric', year: 'numeric' });
   }
 
-  // ── populate type selector; preserve user selection across period changes ─
-  function populateTypeSelector(raw) {
-    const sel = document.getElementById('hreTypeSel');
-    if (!sel) return;
-    const isFirst  = !sel.dataset.populated;
-    sel.dataset.populated = '1';
-    const current  = sel.value;
-
-    const counts = new Map();
-    raw.forEach(d => {
-      const t = d.activity_type || '';
-      if (t) counts.set(t, (counts.get(t) || 0) + 1);
-    });
-    const sorted = [...counts.entries()].sort((a, b) => b[1] - a[1]);
-    const types  = sorted.map(([t]) => t);
-
-    // First load: prefer "Ride", else most common; after that: restore or fall back to All
-    const selected = isFirst
-      ? (types.includes('Ride') ? 'Ride' : (sorted[0]?.[0] || ''))
-      : ((current && types.includes(current)) ? current : '');
-
-    sel.innerHTML =
-      '<option value="">All types</option>' +
-      sorted.map(([t]) =>
-        `<option value="${t}"${t === selected ? ' selected' : ''}>${t}</option>`
-      ).join('');
+  // Activity types come from the page-wide sport selector, so this chart shows
+  // the same sports as everything else on the Summary.
+  function selectedTypeLabel() {
+    const t = (typeof _selTypes !== 'undefined' && _selTypes) ? _selTypes : [];
+    return t.length ? ' · ' + t.join(', ') : '';
   }
 
   // ── build HRE-specific query params, mirroring getFilterParams() ──────────
@@ -95,13 +74,9 @@
       raw = await r.json();
     } catch (_) { return; }
 
-    populateTypeSelector(raw);
-
-    const activeType = selVal('hreTypeSel');
-    // Filter by type, then by whether the chosen metric has data
+    // The server already applied the sport filter; keep whatever has the metric.
     const hreKey = metric === 'power' ? 'hre_power' : 'hre_speed';
-    const data = (activeType ? raw.filter(d => d.activity_type === activeType) : raw)
-      .filter(d => d[hreKey] != null);
+    const data = raw.filter(d => d[hreKey] != null);
 
     const titleEl  = document.getElementById('hreSectionTitle');
     const noDataEl = document.getElementById('hreNoData');
@@ -109,7 +84,7 @@
 
     // Section title: include period label (matches zone chart style)
     const periodLabel = typeof getPeriodLabel === 'function' ? getPeriodLabel() : '';
-    const typeLabel   = activeType ? ` · ${activeType}` : '';
+    const typeLabel   = selectedTypeLabel();
     const modeLabel   = metric === 'power' ? 'Power÷HR' : 'Speed÷HR';
     if (titleEl)
       titleEl.textContent =
@@ -121,10 +96,12 @@
         : 'Speed ÷ HR ×100 — a rising trend means faster pace per heartbeat (fitness improving). Dots are clickable.';
     }
 
+    const filtered = (typeof _selTypes !== 'undefined' && _selTypes && _selTypes.length)
+      ? ` for ${_selTypes.join(', ')}` : '';
     const noDataMsg = !data.length
       ? (metric === 'power'
-          ? 'No activities with power meter data found. Switch to Speed÷HR or check your power meter data.'
-          : 'No activities with both heart rate and speed data found for this period.')
+          ? `No power data${filtered} in this period. Switch to Speed÷HR, or pick activity types recorded with a power meter.`
+          : `No activities with both heart rate and speed data${filtered} in this period.`)
       : '';
 
     if (noDataMsg) {
