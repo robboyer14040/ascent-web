@@ -89,7 +89,7 @@ a.ext:hover{text-decoration:underline}
     </div>
   </div>
 
-  <div id="out"></div>
+  <div id="out"><div class="card"><div class="empty">Pick a year and press Compare. Nothing is fetched from Strava until you do.</div></div></div>
 </div>
 
 <script>
@@ -211,8 +211,8 @@ async function adopt() {
   await run();                       // re-compare so the numbers move in front of you
 }
 
-// Default to the most recent year and compare straight away.
-run();
+// Deliberately no call on load: comparing spends Strava API quota, so it
+// happens when the button is pressed, not because the page was opened.
 </script>
 </body>
 </html>
