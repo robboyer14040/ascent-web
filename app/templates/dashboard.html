@@ -79,7 +79,7 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border2);col
 .cr-actions .spacer{flex:1}
 /* sport (activity type) multi-select */
 .sport-sel{position:relative}
-.sport-sel-btn{display:flex;align-items:center;gap:.4rem;max-width:230px;background:var(--surface2);border:1px solid var(--border2);color:var(--text);border-radius:6px;padding:.3rem .6rem;font-size:.8rem;font-family:inherit;cursor:pointer}
+.sport-sel-btn{display:flex;align-items:center;gap:.4rem;width:230px;max-width:100%;background:var(--surface2);border:1px solid var(--border2);color:var(--text);border-radius:6px;padding:.3rem .6rem;font-size:.8rem;font-family:inherit;cursor:pointer}
 .sport-sel-label{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-align:left}
 .sport-sel-caret{flex-shrink:0;color:var(--muted);font-size:.7rem}
 .sport-sel-menu{display:none;position:absolute;top:calc(100% + 4px);left:0;z-index:50;min-width:220px;max-height:320px;overflow-y:auto;background:var(--surface);border:1px solid var(--border2);border-radius:8px;padding:.3rem;box-shadow:0 6px 20px rgba(0,0,0,.35)}
@@ -351,8 +351,7 @@ document.addEventListener('click', e => {
 function renderSportLabel() {
   const el = document.getElementById('sportSelLabel');
   if (!el) return;
-  const meta = _activeMeta();
-  if (meta) { el.textContent = SPORT_META[meta].label; return; }
+  if (_activeMeta() === 'all') { el.textContent = 'All activity types'; return; }
   el.textContent = _selTypes.join(', ');
   if (el.scrollWidth <= el.clientWidth) return;
   for (let n = _selTypes.length - 1; n >= 1; n--) {
@@ -366,7 +365,7 @@ function renderSportLabel() {
 // never recorded is harmless — each group is intersected with the menu.
 const SPORT_META = {
   all:   { id: 'sportAll',   label: 'All activity types',  types: null },  // null = every type
-  cycle: { id: 'sportCycle', label: 'All cycling',         types: ['EBikeRide','EMountainBikeRide','GravelRide','VirtualRide'] },
+  cycle: { id: 'sportCycle', label: 'All cycling',         types: ['Ride','GravelRide','MountainBikeRide','EBikeRide','EMountainBikeRide','VirtualRide','Handcycle','Velomobile'] },
   walk:  { id: 'sportWalk',  label: 'All walks and hikes', types: ['Hike','Walk'] },
 };
 
