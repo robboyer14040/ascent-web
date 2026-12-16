@@ -142,11 +142,31 @@
     // X-axis tick formatter (days-since-epoch → date string)
     const spanDays = scatterPts.length > 1
       ? scatterPts[scatterPts.length - 1].x - scatterPts[0].x : 30;
+    // x values are whole days since the epoch, i.e. UTC midnights. Formatting
+    // them in local time slips them back a day west of Greenwich, which renamed
+    // a tick sitting on Jul 1 to "Jun".
     function tickFmt(v) {
       const d = new Date(v * DAY_S * 1000);
       return spanDays > 300
-        ? d.toLocaleDateString('en-US', { month: 'short', year: '2-digit' })
-        : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+        ? d.toLocaleDateString('en-US', { month: 'short', year: '2-digit', timeZone: 'UTC' })
+        : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+    }
+
+    // Day numbers of the first of each month in view. A linear axis spaces its
+    // ticks by round numbers of days, so a tick labelled "Feb 26" could land on
+    // Feb 16 and every dot near it looked misaligned with the scale.
+    function monthStartDays(minDay, maxDay) {
+      const d = new Date(minDay * DAY_S * 1000);
+      let y = d.getUTCFullYear(), m = d.getUTCMonth();
+      if (d.getUTCDate() > 1) { m += 1; if (m > 11) { m = 0; y += 1; } }
+      const out = [];
+      for (;;) {
+        const day = Math.floor(Date.UTC(y, m, 1) / 1000 / DAY_S);
+        if (day > maxDay) break;
+        if (day >= minDay) out.push(day);
+        m += 1; if (m > 11) { m = 0; y += 1; }
+      }
+      return out;
     }
 
     // Y-axis formatting
@@ -216,7 +236,18 @@
         scales: {
           x: {
             type: 'linear',
-            ticks: { color: mutedC, maxTicksLimit: 10, callback: tickFmt },
+            // Pin ticks to the first of the month so a label names the place it
+            // marks. Too short a span for that, and the default day ticks read
+            // fine on their own.
+            afterBuildTicks: (scale) => {
+              if (spanDays <= 70) return;
+              const starts = monthStartDays(scale.min, scale.max);
+              if (starts.length < 2) return;
+              const step = Math.max(1, Math.ceil(starts.length / 10));
+              scale.ticks = starts.filter((_, i) => i % step === 0).map(v => ({ value: v }));
+            },
+            ticks: { color: mutedC, maxTicksLimit: 12, callback: tickFmt,
+                     autoSkip: false, maxRotation: 0 },
             grid: { color: gridC },
           },
           y: {
