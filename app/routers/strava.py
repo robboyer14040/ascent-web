@@ -481,3 +481,143 @@ async def strava_webhook_event(request: Request):
 
     # Always respond 200 immediately — Strava will retry on failure
     return {"status": "ok"}
+
+
+# ── admin: reconcile a year against Strava ───────────────────────────────────
+# Answers "why does Ascent's yearly total differ from Strava's?" by diffing the
+# two lists and naming the cause for each activity Ascent is missing. Both
+# halves live on the server — the DB here, the Strava token in it — so nothing
+# has to be exported to compare them.
+
+async def _fetch_strava_year(access_token: str, year: int) -> tuple[list, Optional[str]]:
+    """Strava activities whose LOCAL start falls in `year`. Returns (acts, error).
+
+    Paged by UTC window with a two-day margin at each end, then filtered on
+    start_date_local, since Ascent buckets by the athlete's local day too.
+    """
+    from datetime import datetime, timezone, timedelta
+    after  = int((datetime(year, 1, 1, tzinfo=timezone.utc) - timedelta(days=2)).timestamp())
+    before = int((datetime(year + 1, 1, 1, tzinfo=timezone.utc) + timedelta(days=2)).timestamp())
+
+    out, page = [], 1
+    async with httpx.AsyncClient(timeout=60) as client:
+        while True:
+            r = await client.get(
+                f"{STRAVA_API_BASE}/athlete/activities",
+                headers={"Authorization": f"Bearer {access_token}"},
+                params={"page": page, "per_page": 200, "after": after, "before": before},
+            )
+            if r.status_code == 401:
+                return [], "Strava token expired — reconnect Strava"
+            if r.status_code == 429:
+                return [], "Strava rate limit hit — wait 15 minutes and try again"
+            r.raise_for_status()
+            batch = r.json()
+            if not batch:
+                break
+            out.extend(batch)
+            if len(batch) < 200:
+                break
+            page += 1
+            if page > 20:          # safety stop; a year never needs 4000 activities
+                break
+
+    keep = [a for a in out if str(a.get("start_date_local", ""))[:4] == str(year)]
+    return keep, None
+
+
+@router.get("/reconcile/data")
+async def strava_reconcile_data(request: Request, year: Optional[int] = Query(None)):
+    """Diff this admin's Strava year against what Ascent holds for it.
+
+    `year` defaults rather than being required so that an unauthenticated call
+    is refused by the session check, not by query validation ahead of it.
+    """
+    from app.auth import require_admin
+    from datetime import date
+    db  = db_getter()
+    uid = require_admin(request, db)
+    year = year or date.today().year
+
+    tokens = load_tokens(user_id=uid)
+    if not tokens.get("access_token"):
+        return {"error": "Strava is not connected for this account."}
+    if not tokens_are_fresh(tokens):
+        tokens = await refresh_tokens(tokens, user_id=uid)
+        save_tokens(tokens, user_id=uid)
+
+    strava_acts, err = await _fetch_strava_year(tokens["access_token"], year)
+    if err:
+        return {"error": err}
+
+    local      = db.get_strava_reconcile(uid, year)
+    mine_by_id = {a["strava_id"]: a for a in local["mine"] if a["strava_id"]}
+
+    M_PER_MI = 1609.344
+    missing, strava_ids = [], set()
+    for a in strava_acts:
+        sid = str(a.get("id"))
+        strava_ids.add(sid)
+        if sid in mine_by_id:
+            continue
+        if sid in local["blocked"]:
+            cause = "blocklisted"
+            detail = "deleted in Ascent — every sync skips it"
+        elif sid in local["elsewhere"]:
+            owner = local["elsewhere"][sid]["user_id"]
+            if owner is None:
+                cause, detail = "orphaned", "imported with no user — invisible to every total"
+            else:
+                cause, detail = "other-user", f"stored under user_id {owner}"
+        else:
+            cause, detail = "never-imported", "not in the database at all"
+        missing.append({
+            "strava_id":   sid,
+            "name":        a.get("name") or "(unnamed)",
+            "type":        a.get("sport_type") or a.get("type") or "",
+            "start_local": a.get("start_date_local") or "",
+            "distance_mi": round((a.get("distance") or 0) / M_PER_MI, 2),
+            "moving_h":    round((a.get("moving_time") or 0) / 3600, 2),
+            "cause":       cause,
+            "detail":      detail,
+        })
+
+    # Rows Ascent counts that Strava's list does not contain (manual/GPX imports,
+    # or activities since deleted on Strava).
+    extra = [a for a in local["mine"] if not a["strava_id"] or a["strava_id"] not in strava_ids]
+
+    return {
+        "year": year,
+        "strava": {
+            "count": len(strava_acts),
+            "distance_mi": round(sum((a.get("distance") or 0) for a in strava_acts) / M_PER_MI, 1),
+            "moving_h": round(sum((a.get("moving_time") or 0) for a in strava_acts) / 3600, 1),
+        },
+        "ascent": {
+            "count": len(local["mine"]),
+            "distance_mi": round(sum(a["distance_mi"] for a in local["mine"]), 1),
+        },
+        "missing": sorted(missing, key=lambda m: m["start_local"]),
+        "extra":   [{"name": a["name"], "day": a["day"],
+                     "distance_mi": round(a["distance_mi"], 2)} for a in extra],
+    }
+
+
+@router.get("/reconcile", response_class=HTMLResponse)
+async def strava_reconcile_page(request: Request):
+    uid = get_session_user_id(request)
+    if not uid:
+        return RedirectResponse("/login?next=/strava/reconcile", status_code=303)
+    db   = db_getter()
+    user = db.get_user(uid)
+    if not user or not user.get("is_admin"):
+        return templates.TemplateResponse("error.html", {
+            "request": request, "message": "Admin access required.",
+        })
+    from datetime import date
+    return templates.TemplateResponse("strava_reconcile.html", {
+        "request":      request,
+        "current_user": user,
+        "years":        db.get_years(user_id=uid) or [date.today().year],
+        "ui_prefs":     db.get_ui_prefs(uid),
+    })

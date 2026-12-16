@@ -619,6 +619,7 @@ ANON_JSON_GETS = [
     "/api/coach/usage",
     "/api/settings/keys",
     "/strava/status",
+    "/strava/reconcile/data",
 ]
 
 

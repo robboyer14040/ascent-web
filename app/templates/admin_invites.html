@@ -86,6 +86,14 @@ td{padding:.5rem;border-bottom:1px solid var(--border);vertical-align:middle;whi
 <div class="container">
   <h1>Admin</h1>
 
+  <div class="card" style="display:flex;align-items:center;gap:.75rem;flex-wrap:wrap">
+    <div style="flex:1;min-width:200px">
+      <div style="font-weight:600;margin-bottom:.2rem">Reconcile with Strava</div>
+      <div style="font-size:.8rem;color:var(--muted)">Compare a year against Strava and see what Ascent is missing, and why.</div>
+    </div>
+    <a class="btn" href="/strava/reconcile" style="text-decoration:none">Open</a>
+  </div>
+
   <div class="card">
     <h2>Users</h2>
     {% if users %}

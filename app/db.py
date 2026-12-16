@@ -457,6 +457,58 @@ class AscentDB:
         finally:
             con.close()
 
+    def get_strava_reconcile(self, user_id: int, year: int) -> dict:
+        """Everything needed to reconcile one year against Strava.
+
+        mine      — the user's own activities in that local year
+        elsewhere — Strava ids present in the DB but under a different user_id
+                    (None means an orphaned row, invisible to every per-user query)
+        blocked   — Strava ids this user deleted; the importer skips them forever
+        """
+        ldt = self._local_dt()
+        mine = self._con.execute(f"""
+            SELECT id, strava_activity_id,
+                   COALESCE(local_name, name, '(unnamed)') AS name,
+                   distance_mi, date({ldt}) AS day
+            FROM activities
+            WHERE user_id = ? AND strftime('%Y', {ldt}) = ?
+            ORDER BY {ldt}
+        """, (user_id, str(year))).fetchall()
+
+        others = self._con.execute(
+            "SELECT strava_activity_id, user_id, "
+            "       COALESCE(local_name, name, '(unnamed)') AS name, distance_mi "
+            "FROM activities "
+            "WHERE strava_activity_id IS NOT NULL AND strava_activity_id != '' "
+            "  AND (user_id IS NULL OR user_id != ?)",
+            (user_id,)
+        ).fetchall()
+
+        blocked = set()
+        try:
+            blocked = {str(r[0]) for r in self._con.execute(
+                "SELECT strava_activity_id FROM strava_deleted_activities WHERE user_id = ?",
+                (user_id,)
+            )}
+        except Exception:
+            pass   # table is created lazily; absent means nothing blocked
+
+        return {
+            "mine": [
+                {"id": r["id"],
+                 "strava_id": str(r["strava_activity_id"]) if r["strava_activity_id"] else "",
+                 "name": r["name"],
+                 "distance_mi": r["distance_mi"] or 0,
+                 "day": r["day"]}
+                for r in mine
+            ],
+            "elsewhere": {
+                str(r["strava_activity_id"]): {"user_id": r["user_id"], "name": r["name"]}
+                for r in others
+            },
+            "blocked": blocked,
+        }
+
     def count_activities(
         self, search: str = "", activity_type: str = "", year: Optional[int] = None,
         user_id: Optional[int] = None, include_shared: bool = False,

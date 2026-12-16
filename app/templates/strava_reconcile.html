@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Reconcile with Strava — Ascent</title>
+<script>(function(){var t={{ ui_prefs.get('theme','') | tojson }};if(t)document.documentElement.dataset.theme=t;})();</script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#1c1c1e;--surface:#2c2c2e;--surface2:#3a3a3c;--border:#3a3a3c;--border2:#48484a;--text:#f2f2f7;--muted:#8e8e93;--muted2:#636366;--accent:#f97316;--green:#30d158;--red:#ef4444;--blue:#0a84ff;--nav-hover:rgba(255,255,255,.06)}
+[data-theme="light"]{--bg:#f2f2f7;--surface:#ffffff;--surface2:#e5e5ea;--border:#d1d1d6;--border2:#c7c7cc;--text:#1c1c1e;--muted:#6c6c70;--muted2:#8e8e93;--accent:#f97316;--green:#34c759;--red:#d70015;--blue:#007aff;--nav-hover:rgba(0,0,0,.05)}
+@media(prefers-color-scheme:light){:root:not([data-theme]){--bg:#f2f2f7;--surface:#ffffff;--surface2:#e5e5ea;--border:#d1d1d6;--border2:#c7c7cc;--text:#1c1c1e;--muted:#6c6c70;--muted2:#8e8e93;--accent:#f97316;--green:#34c759;--red:#d70015;--blue:#007aff;--nav-hover:rgba(0,0,0,.05)}}
+body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",sans-serif;
+  font-size:14px;background:var(--bg);color:var(--text);min-height:100vh}
+nav{display:flex;align-items:center;gap:1rem;padding:.65rem 1.25rem;
+  background:var(--surface);border-bottom:1px solid var(--border)}
+.brand{font-size:1rem;font-weight:700;color:var(--accent);text-decoration:none}
+nav a{color:var(--muted);font-size:.85rem;text-decoration:none}
+nav a:hover{color:var(--text)}
+.spacer{flex:1}
+.container{max-width:1000px;margin:2rem auto;padding:0 1.25rem 4rem}
+h1{font-size:1.15rem;font-weight:600;margin-bottom:.35rem}
+.sub{font-size:.85rem;color:var(--muted);margin-bottom:1.25rem}
+h2{font-size:11px;font-weight:600;margin-bottom:.75rem;color:var(--muted);
+   text-transform:uppercase;letter-spacing:.05em}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:12px;
+  padding:1.25rem;margin-bottom:1rem}
+.row{display:flex;align-items:center;gap:.75rem;flex-wrap:wrap}
+select{background:var(--surface2);border:1px solid var(--border2);color:var(--text);
+  border-radius:8px;padding:.45rem .7rem;font-size:13px;font-family:inherit}
+.btn{background:var(--accent);color:#fff;border:none;border-radius:8px;
+  padding:.5rem 1rem;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit}
+.btn:hover{background:#ea6c0a}
+.btn:disabled{opacity:.5;cursor:default}
+.cmp{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:.75rem}
+.tile{background:var(--surface2);border-radius:10px;padding:.8rem .9rem}
+.tile-l{font-size:.65rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-bottom:.25rem}
+.tile-v{font-size:1.25rem;font-weight:700}
+.tile-s{font-size:.75rem;color:var(--muted);margin-top:.15rem}
+.delta{color:var(--red)}
+.match{color:var(--green)}
+.tblwrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;min-width:640px}
+th{text-align:left;font-size:.68rem;text-transform:uppercase;letter-spacing:.05em;
+   color:var(--muted);padding:.5rem .6rem;border-bottom:1px solid var(--border);white-space:nowrap}
+td{padding:.5rem .6rem;border-bottom:1px solid var(--border);font-size:.85rem}
+tr:last-child td{border-bottom:none}
+td.num{text-align:right;font-variant-numeric:tabular-nums}
+.tag{display:inline-block;padding:.12rem .5rem;border-radius:999px;font-size:.68rem;font-weight:600;white-space:nowrap}
+.t-orphaned{background:rgba(239,68,68,.15);color:var(--red)}
+.t-never-imported{background:rgba(249,115,22,.15);color:var(--accent)}
+.t-blocklisted{background:rgba(10,132,255,.15);color:var(--blue)}
+.t-other-user{background:rgba(142,142,147,.18);color:var(--muted)}
+.why{font-size:.78rem;color:var(--muted)}
+.empty{color:var(--muted);font-size:.85rem;padding:.4rem 0}
+.err{background:rgba(239,68,68,.1);border:1px solid rgba(239,68,68,.3);color:#fca5a5;
+  padding:.7rem .9rem;border-radius:8px;font-size:.85rem}
+a.ext{color:var(--accent);text-decoration:none}
+a.ext:hover{text-decoration:underline}
+</style>
+</head>
+<body>
+<nav>
+  <a href="/" class="brand">Ascent</a>
+  <a href="/">Summary</a>
+  <a href="/activities">Activities</a>
+  <a href="/admin/invites">Admin</a>
+  <div class="spacer"></div>
+  <a href="/settings">Settings</a>
+</nav>
+
+<div class="container">
+  <h1>Reconcile with Strava</h1>
+  <div class="sub">Compares a year of your Strava activities against what Ascent holds, and names the cause for anything missing. Read-only — nothing is imported or deleted.</div>
+
+  <div class="card">
+    <div class="row">
+      <select id="yearSel">
+        {% for y in years %}<option value="{{ y }}">{{ y }}</option>{% endfor %}
+      </select>
+      <button class="btn" id="runBtn" onclick="run()">Compare</button>
+      <span class="why" id="status"></span>
+    </div>
+  </div>
+
+  <div id="out"></div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+
+function tile(label, value, sub, cls) {
+  return `<div class="tile"><div class="tile-l">${label}</div>
+    <div class="tile-v ${cls||''}">${value}</div>
+    <div class="tile-s">${sub||''}</div></div>`;
+}
+
+function fmt(n, d) { return Number(n).toLocaleString(undefined,
+  {minimumFractionDigits:d||0, maximumFractionDigits:d||0}); }
+
+async function run() {
+  const year = $('yearSel').value;
+  $('runBtn').disabled = true;
+  $('status').textContent = 'Fetching from Strava…';
+  $('out').innerHTML = '';
+  let d;
+  try {
+    const r = await fetch(`/strava/reconcile/data?year=${year}`);
+    d = await r.json();
+  } catch (e) {
+    $('status').textContent = '';
+    $('runBtn').disabled = false;
+    $('out').innerHTML = `<div class="err">Could not reach the server.</div>`;
+    return;
+  }
+  $('status').textContent = '';
+  $('runBtn').disabled = false;
+
+  if (d.error) { $('out').innerHTML = `<div class="err">${d.error}</div>`; return; }
+
+  const dCount = d.strava.count - d.ascent.count;
+  const dDist  = d.strava.distance_mi - d.ascent.distance_mi;
+  const same   = dCount === 0 && Math.abs(dDist) < 0.5;
+
+  let html = `<div class="card"><h2>${d.year} — Strava vs Ascent</h2><div class="cmp">
+    ${tile('Strava', fmt(d.strava.count), `${fmt(d.strava.distance_mi,1)} mi · ${fmt(d.strava.moving_h,1)} h`)}
+    ${tile('Ascent', fmt(d.ascent.count), `${fmt(d.ascent.distance_mi,1)} mi`)}
+    ${tile('Difference', (dCount>0?'−':'') + fmt(Math.abs(dCount)) + ' activities',
+           (dDist>0?'−':'') + fmt(Math.abs(dDist),1) + ' mi', same ? 'match' : 'delta')}
+  </div></div>`;
+
+  if (same && !d.missing.length) {
+    html += `<div class="card"><div class="empty">The two agree — every Strava activity for ${d.year} is in Ascent.</div></div>`;
+  }
+
+  if (d.missing.length) {
+    const byCause = {};
+    d.missing.forEach(m => { (byCause[m.cause] = byCause[m.cause] || []).push(m); });
+    const summary = Object.entries(byCause)
+      .map(([c, list]) => `<span class="tag t-${c}">${c}</span> ${list.length}`).join(' &nbsp; ');
+
+    html += `<div class="card"><h2>On Strava, missing from Ascent (${d.missing.length})</h2>
+      <div style="margin-bottom:.9rem">${summary}</div>
+      <div class="tblwrap"><table>
+      <thead><tr><th>Date</th><th>Name</th><th>Type</th><th style="text-align:right">Dist</th>
+        <th>Cause</th><th>Why</th></tr></thead><tbody>
+      ${d.missing.map(m => `<tr>
+        <td style="color:var(--muted);white-space:nowrap">${(m.start_local||'').slice(0,10)}</td>
+        <td><a class="ext" href="https://www.strava.com/activities/${m.strava_id}" target="_blank" rel="noopener">${m.name}</a></td>
+        <td style="color:var(--muted)">${m.type}</td>
+        <td class="num">${fmt(m.distance_mi,2)}</td>
+        <td><span class="tag t-${m.cause}">${m.cause}</span></td>
+        <td class="why">${m.detail}</td></tr>`).join('')}
+      </tbody></table></div></div>`;
+  }
+
+  if (d.extra.length) {
+    html += `<div class="card"><h2>In Ascent, not in Strava's ${d.year} list (${d.extra.length})</h2>
+      <div class="why" style="margin-bottom:.75rem">Manual or GPX imports, or activities since deleted on Strava. These add to Ascent's total but not Strava's.</div>
+      <div class="tblwrap"><table>
+      <thead><tr><th>Date</th><th>Name</th><th style="text-align:right">Dist</th></tr></thead><tbody>
+      ${d.extra.map(e => `<tr><td style="color:var(--muted);white-space:nowrap">${e.day||'—'}</td>
+        <td>${e.name}</td><td class="num">${fmt(e.distance_mi,2)}</td></tr>`).join('')}
+      </tbody></table></div></div>`;
+  }
+
+  $('out').innerHTML = html;
+}
+
+// Default to the most recent year and compare straight away.
+run();
+</script>
+</body>
+</html>
