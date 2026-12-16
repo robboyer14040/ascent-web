@@ -64,8 +64,12 @@
 
   // ── main entry point ──────────────────────────────────────────────────────
   window.loadHreChart = async function () {
-    const params = hreParams();
-    const metric = selVal('hreMetricSel') || 'power';
+    // Stamp the run so a pass overtaken by a newer filter stops rather than
+    // drawing its stale result over the current one.
+    const gen     = typeof _loadGen === 'number' ? _loadGen : 0;
+    const current = () => typeof loadGenCurrent !== 'function' || loadGenCurrent(gen);
+    const params  = hreParams();
+    const metric  = selVal('hreMetricSel') || 'power';
 
     let raw;
     try {
@@ -73,6 +77,7 @@
       if (!r.ok) return;
       raw = await r.json();
     } catch (_) { return; }
+    if (!current()) return;
 
     // The server already applied the sport filter; keep whatever has the metric.
     const hreKey = metric === 'power' ? 'hre_power' : 'hre_speed';

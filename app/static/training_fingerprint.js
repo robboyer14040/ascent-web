@@ -152,6 +152,10 @@
   // ── main ────────────────────────────────────────────────────────────────────
 
   window.loadFingerprintChart = async function () {
+    // Stamp the run: phase 2 issues one request per sub-period, so a pass the
+    // user has already moved on from would otherwise keep going for seconds.
+    const gen     = typeof _loadGen === 'number' ? _loadGen : 0;
+    const current = () => typeof loadGenCurrent !== 'function' || loadGenCurrent(gen);
     const params      = typeof getFilterParams === 'function' ? getFilterParams() : '';
 
     const titleEl  = document.getElementById('fingerprintTitle');
@@ -206,6 +210,7 @@
     let   maxHRKnown = null;   // null = not yet checked
 
     for (let i = 0; i < total; i++) {
+      if (!current()) { setLoading(null); return; }
       setLoading(`Loading HR zones… ${i + 1} / ${total}`);
       let zd;
       try {
@@ -225,22 +230,26 @@
 
       // Accumulate zone minutes
       (zd.hr_zones_min || []).forEach((v, j) => { accZones[j] += v; });
+      if (accZones.some(v => v > 0)) hasHR = true;
+    }
 
-      const zTotal    = accZones.reduce((a, b) => a + b, 0);
-      if (zTotal > 0) {
-        hasHR = true;
-        const endurance = Math.round((accZones[0] + accZones[1]) / zTotal * 100);
-        const intensity = Math.round((accZones[3] + accZones[4]) / zTotal * 100);
-
-        const updated = { ...phase1, has_hr: true, endurance, intensity };
-        _lastData = updated;
-
-        if (_fpChart) {
-          _fpChart.data.datasets[0].data = AXES.map(a => updated[a.key] ?? 0);
-          _fpChart.update('active');
-        }
-        updateLegend(updated);
+    // Redraw once, with the totals, rather than animating the chart after every
+    // sub-period: a year view meant twelve consecutive redraws of the same
+    // shape, which read as the page thrashing.
+    const zTotal = accZones.reduce((a, b) => a + b, 0);
+    if (current() && zTotal > 0) {
+      const updated = {
+        ...phase1,
+        has_hr:    true,
+        endurance: Math.round((accZones[0] + accZones[1]) / zTotal * 100),
+        intensity: Math.round((accZones[3] + accZones[4]) / zTotal * 100),
+      };
+      _lastData = updated;
+      if (_fpChart) {
+        _fpChart.data.datasets[0].data = AXES.map(a => updated[a.key] ?? 0);
+        _fpChart.update('active');
       }
+      updateLegend(updated);
     }
 
     if (noHREl && hasHR) noHREl.style.display = 'none';

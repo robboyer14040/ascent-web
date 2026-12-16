@@ -88,6 +88,11 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border2);col
 .sport-sel-opt:hover{background:var(--nav-hover)}
 .sport-sel-opt input{accent-color:var(--accent);cursor:pointer}
 .sport-sel-div{height:1px;background:var(--border);margin:.3rem .2rem}
+/* reload progress — indeterminate, only shown when a refresh outlasts a second */
+.reload-bar{display:none;height:3px;margin-top:.6rem;border-radius:2px;background:var(--surface2);overflow:hidden}
+.reload-bar.on{display:block}
+.reload-bar-fill{width:40%;height:100%;border-radius:2px;background:var(--accent);animation:reload-slide 1.1s ease-in-out infinite}
+@keyframes reload-slide{0%{transform:translateX(-100%)}100%{transform:translateX(350%)}}
 /* zone fetch progress */
 .fetch-progress{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:1rem 1.1rem;margin-bottom:.75rem}
 .fetch-progress-label{font-size:.8rem;color:var(--muted);margin-bottom:.5rem}
@@ -147,6 +152,7 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border2);col
           <div class="sport-sel-menu" id="sportSelMenu">
             <label class="sport-sel-opt"><input type="checkbox" id="sportAll" checked onchange="onSportMetaChange('all')">All activity types</label>
             <label class="sport-sel-opt" id="sportCycleOpt"><input type="checkbox" id="sportCycle" onchange="onSportMetaChange('cycle')">All cycling</label>
+            <label class="sport-sel-opt" id="sportNonEOpt"><input type="checkbox" id="sportNonE" onchange="onSportMetaChange('nonE')">All non-E rides</label>
             <label class="sport-sel-opt" id="sportWalkOpt"><input type="checkbox" id="sportWalk" onchange="onSportMetaChange('walk')">All walks and hikes</label>
             <div class="sport-sel-div"></div>
             {% for t in activity_types %}<label class="sport-sel-opt"><input type="checkbox" class="sport-chk" value="{{ t }}" onchange="onSportChange()">{{ t }}</label>
@@ -199,6 +205,7 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border2);col
       <!-- Period summary stats -->
       <div class="period-stats" id="periodStats" style="margin-bottom:.75rem"></div>
       <div class="chart-wrap"><canvas id="mainChart"></canvas></div>
+      <div class="reload-bar" id="reloadBar"><div class="reload-bar-fill"></div></div>
     </div>
   </div>
 
@@ -366,8 +373,12 @@ function renderSportLabel() {
 const SPORT_META = {
   all:   { id: 'sportAll',   label: 'All activity types',  types: null },  // null = every type
   cycle: { id: 'sportCycle', label: 'All cycling',         types: ['Ride','GravelRide','MountainBikeRide','EBikeRide','EMountainBikeRide','VirtualRide','Handcycle','Velomobile'] },
+  nonE:  { id: 'sportNonE',  label: 'All non-E rides',     types: ['Ride','GravelRide','MountainBikeRide','VirtualRide','Handcycle','Velomobile'] },
   walk:  { id: 'sportWalk',  label: 'All walks and hikes', types: ['Hike','Walk'] },
 };
+
+// Every grouping except "all", which is not a subset of anything.
+const SPORT_SUBSETS = Object.keys(SPORT_META).filter(k => k !== 'all');
 
 function _allSportTypes() {
   return [...document.querySelectorAll('.sport-chk')].map(c => c.value);
@@ -386,7 +397,7 @@ function _sameSet(a, b) {
 // no filter, which is the same thing as every type.
 function _activeMeta() {
   if (!_selTypes.length || _sameSet(_selTypes, _allSportTypes())) return 'all';
-  for (const key of ['cycle', 'walk']) {
+  for (const key of SPORT_SUBSETS) {
     const g = _metaTypes(key);
     if (g.length && _sameSet(_selTypes, g)) return key;
   }
@@ -408,8 +419,7 @@ function syncSportChecks() {
 
 function applySportFilter() {
   _uiPrefsSet('dash-types', _selTypes.join(','));
-  loadChart(false);
-  loadRecent();
+  scheduleReload();
 }
 
 function onSportMetaChange(key) {
@@ -488,7 +498,7 @@ function applyCustomRange() {
   _uiPrefsSet('dash-range', `${start}..${end}`);
   closeCustomRange();
   renderTimeSelectors();
-  loadChart(false);
+  scheduleReload();
 }
 
 function clearCustomRange() {
@@ -496,7 +506,7 @@ function clearCustomRange() {
   _uiPrefsSet('dash-range', '');
   closeCustomRange();
   renderTimeSelectors();
-  loadChart(false);
+  scheduleReload();
 }
 
 // ── Filter params ─────────────────────────────────────────────────────────────
@@ -582,7 +592,7 @@ function onYearChange() {
     const y = selVal('yearSel'), m = selVal('monthSel');
     if (currentPeriod === 'week' && y && m) populateWeekSel(y, m);
   }
-  loadChart(false);
+  scheduleReload();
 }
 function onMonthChange() {
   _uiPrefsSet('dash-month', selVal('monthSel'));
@@ -590,11 +600,11 @@ function onMonthChange() {
     const y = selVal('yearSel'), m = selVal('monthSel');
     if (y && m) populateWeekSel(y, m);
   }
-  loadChart(false);
+  scheduleReload();
 }
 function onWeekChange() {
   _uiPrefsSet('dash-week', selVal('weekSel'));
-  loadChart(false);
+  scheduleReload();
 }
 
 // ── Period toggle ─────────────────────────────────────────────────────────────
@@ -608,7 +618,7 @@ function setPeriod(p, save = true) {
     if (y && m) populateWeekSel(y, m, selVal('weekSel'));
   }
   if (save) _uiPrefsSet('dash-period', p);
-  loadChart();
+  scheduleReload();
 }
 
 // ── Label helpers for chart axes ──────────────────────────────────────────────
@@ -626,6 +636,41 @@ function dayLabel(dayStr) {   // "2026-03-10" → "Mon 3/10"
     const [y, m, d] = dayStr.split('-').map(Number);
     return new Date(y, m-1, d).toLocaleDateString('en-US', {weekday:'short', month:'numeric', day:'numeric'});
   } catch(_) { return dayStr; }
+}
+
+// ── Reload scheduling ─────────────────────────────────────────────────────────
+// Changing a filter kicks off four panels, one of which issues a request per
+// sub-period, so firing on every keystroke of a multi-part change meant several
+// overlapping passes drawing over each other. Settle first, then load once, and
+// stamp the run so a superseded pass stops instead of finishing into the UI.
+let _loadGen     = 0;
+let _settleTimer = null;
+let _barTimer    = null;
+
+function loadGenCurrent(g) { return g === _loadGen; }
+
+function _showReloadBar(on) {
+  document.getElementById('reloadBar')?.classList.toggle('on', on);
+}
+
+async function reloadAll() {
+  const gen = ++_loadGen;               // anything still running is now stale
+  clearTimeout(_barTimer);
+  // Only announce the wait if there is one worth announcing.
+  _barTimer = setTimeout(() => { if (loadGenCurrent(gen)) _showReloadBar(true); }, 1000);
+  try {
+    await loadChart(false);
+    loadRecent();
+  } finally {
+    clearTimeout(_barTimer);
+    if (loadGenCurrent(gen)) _showReloadBar(false);
+  }
+}
+
+// Settle for a second so a run of changes costs one reload, not one each.
+function scheduleReload() {
+  clearTimeout(_settleTimer);
+  _settleTimer = setTimeout(reloadAll, 1000);
 }
 
 // ── Load chart ────────────────────────────────────────────────────────────────
@@ -693,9 +738,11 @@ async function loadChart(save = true) {
   document.getElementById('chartTitle').textContent = label ? `${titleBase} — ${label}` : titleBase;
   currentData = data;
   updatePeriodStats(data);
-  loadZoneCharts();
-  if (typeof loadHreChart         === 'function') loadHreChart();
-  if (typeof loadFingerprintChart === 'function') loadFingerprintChart();
+  await Promise.all([
+    loadZoneCharts(),
+    typeof loadHreChart         === 'function' ? loadHreChart()         : null,
+    typeof loadFingerprintChart === 'function' ? loadFingerprintChart() : null,
+  ]);
 }
 
 // ── Period summary stats ──────────────────────────────────────────────────────
@@ -986,6 +1033,7 @@ function buildZoneChart(canvasId, labels, data, colors) {
 }
 
 async function loadZoneCharts() {
+  const gen    = _loadGen;
   const params = getFilterParams();
 
   // ── Step 1: check for activities missing GPS points ───────────────────────
@@ -1020,6 +1068,7 @@ async function loadZoneCharts() {
     updateBar();
 
     for (const actId of missing.activity_ids) {
+      if (!loadGenCurrent(gen)) { progressEl.style.display = 'none'; chartsEl.style.display = 'grid'; return; }
       try {
         const r = await fetch(`/api/activities/${actId}/fetch-points`, { method: 'POST' });
         if (r.status === 401) {
@@ -1050,6 +1099,7 @@ async function loadZoneCharts() {
     if (!r.ok) return;
     data = await r.json();
   } catch(e) { return; }
+  if (!loadGenCurrent(gen)) return;        // a newer filter won while we waited
 
   // No period here: the Distance & Ascent heading states it once for the page.
   document.getElementById('zoneSectionTitle').textContent = 'Time in Zone';
@@ -1129,7 +1179,7 @@ async function loadZoneCharts() {
   renderTimeSelectors();
 
   // A grouping the athlete has no activities for is noise in the menu
-  ['cycle', 'walk'].forEach(key => {
+  SPORT_SUBSETS.forEach(key => {
     if (!_metaTypes(key).length) {
       const opt = document.getElementById(SPORT_META[key].id + 'Opt');
       if (opt) opt.style.display = 'none';
@@ -1142,7 +1192,7 @@ async function loadZoneCharts() {
     .split(',').filter(t => t && known.has(t));
   syncSportChecks();
 
-  loadChart(false);
+  reloadAll();        // first paint is not a settling change; draw at once
 })();
 
 // ── Recent activities ─────────────────────────────────────────────────────────
