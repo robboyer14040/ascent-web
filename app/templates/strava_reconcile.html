@@ -55,6 +55,10 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}
 .t-other-user{background:rgba(142,142,147,.18);color:var(--muted)}
 .why{font-size:.78rem;color:var(--muted)}
 .empty{color:var(--muted);font-size:.85rem;padding:.4rem 0}
+.fixbar{display:flex;align-items:center;gap:1rem;flex-wrap:wrap;margin-bottom:1rem;
+  padding:.8rem .9rem;border-radius:10px;background:rgba(249,115,22,.08);
+  border:1px solid rgba(249,115,22,.3);font-size:.85rem}
+.fixbar > div{flex:1;min-width:240px}
 .err{background:rgba(239,68,68,.1);border:1px solid rgba(239,68,68,.3);color:#fca5a5;
   padding:.7rem .9rem;border-radius:8px;font-size:.85rem}
 a.ext{color:var(--accent);text-decoration:none}
@@ -146,8 +150,21 @@ async function run() {
     const summary = Object.entries(byCause)
       .map(([c, list]) => `<span class="tag t-${c}">${c}</span> ${list.length}`).join(' &nbsp; ');
 
+    // Orphans are the one cause this page can repair: the rows are already
+    // here, they just have no owner.
+    const orphans = byCause['orphaned'] || [];
+    const fixBar = orphans.length ? `
+      <div class="fixbar">
+        <div><strong>${orphans.length}</strong> ${orphans.length === 1 ? 'row is' : 'rows are'}
+          already in the database with no owner
+          (${fmt(orphans.reduce((t, o) => t + o.distance_mi, 0), 1)} mi).
+          Claiming ${orphans.length === 1 ? 'it' : 'them'} makes
+          ${orphans.length === 1 ? 'it' : 'them'} count again.</div>
+        <button class="btn" id="adoptBtn" onclick="adopt()">Claim ${orphans.length === 1 ? 'it' : 'them'}</button>
+      </div>` : '';
+
     html += `<div class="card"><h2>On Strava, missing from Ascent (${d.missing.length})</h2>
-      <div style="margin-bottom:.9rem">${summary}</div>
+      <div style="margin-bottom:.9rem">${summary}</div>${fixBar}
       <div class="tblwrap"><table>
       <thead><tr><th>Date</th><th>Name</th><th>Type</th><th style="text-align:right">Dist</th>
         <th>Cause</th><th>Why</th></tr></thead><tbody>
@@ -172,6 +189,26 @@ async function run() {
   }
 
   $('out').innerHTML = html;
+}
+
+async function adopt() {
+  const year = $('yearSel').value;
+  const btn  = $('adoptBtn');
+  if (!confirm('Give these ownerless rows to your account so they count again?\n\n'
+             + 'Only rows that currently belong to nobody are touched.')) return;
+  btn.disabled = true;
+  btn.textContent = 'Claiming…';
+  let d;
+  try {
+    const r = await fetch(`/strava/reconcile/adopt?year=${year}`, {method: 'POST'});
+    d = await r.json();
+  } catch (e) {
+    btn.disabled = false; btn.textContent = 'Claim them';
+    alert('Could not reach the server.');
+    return;
+  }
+  if (d.error) { btn.disabled = false; btn.textContent = 'Claim them'; alert(d.error); return; }
+  await run();                       // re-compare so the numbers move in front of you
 }
 
 // Default to the most recent year and compare straight away.

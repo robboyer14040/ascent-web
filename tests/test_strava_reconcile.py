@@ -206,3 +206,63 @@ def test_no_strava_connection_reports_cleanly(client, test_db, make_user):
     client.cookies.set(SESSION_COOKIE, create_session_token(uid))
     d = client.get("/strava/reconcile/data?year=2026").json()
     assert "not connected" in d["error"].lower()
+
+
+# ── the one write this page makes ────────────────────────────────────────────
+
+def test_adopt_requires_admin(authed_client):
+    assert authed_client.post("/strava/reconcile/adopt?year=2026").status_code == 403
+
+
+def test_adopt_requires_a_session(client):
+    assert client.post("/strava/reconcile/adopt?year=2026").status_code == 401
+
+
+def test_adopt_claims_the_orphan_and_the_year_total_recovers(admin_client, test_db,
+                                                             add_activity, strava_year):
+    uid = admin_client.user_id
+    aid = add_activity(user_id=uid, name="SC4 LSD Ride", distance_mi=53.66,
+                       creation_time_s=_epoch(2026, 8, 22))
+    _link(test_db, aid, 19857816810, user_id=None)
+    strava_year.append(_strava_act(19857816810, "SC4 LSD Ride", "2026-08-22T09:00:00Z", 53.66))
+
+    before = admin_client.get("/strava/reconcile/data?year=2026").json()
+    assert before["ascent"]["count"] == 0
+    assert [m["cause"] for m in before["missing"]] == ["orphaned"]
+
+    r = admin_client.post("/strava/reconcile/adopt?year=2026")
+    assert r.status_code == 200 and r.json()["adopted"] == 1
+
+    after = admin_client.get("/strava/reconcile/data?year=2026").json()
+    assert after["ascent"]["count"] == 1
+    assert after["missing"] == [], "the row counts now, so nothing is missing"
+    assert after["ascent"]["distance_mi"] == 53.7   # the true sum, rounded once
+
+
+def test_adopt_never_takes_another_users_activity(admin_client, test_db, add_activity,
+                                                  make_user, strava_year):
+    other = make_user(username="NotMe")
+    aid = add_activity(user_id=other, name="Theirs", distance_mi=12.0,
+                       creation_time_s=_epoch(2026, 7, 7))
+    _link(test_db, aid, 4242)
+    strava_year.append(_strava_act(4242, "Theirs", "2026-07-07T08:00:00Z", 12.0))
+
+    assert admin_client.post("/strava/reconcile/adopt?year=2026").json()["adopted"] == 0
+    owner = test_db._con.execute(
+        "SELECT user_id FROM activities WHERE id=?", (aid,)).fetchone()[0]
+    assert owner == other
+
+
+def test_adopt_ignores_orphans_outside_the_year(admin_client, test_db, add_activity,
+                                                strava_year):
+    """Only ids Strava lists for the chosen year are claimed."""
+    uid = admin_client.user_id
+    aid = add_activity(user_id=uid, name="Old orphan", distance_mi=30.0,
+                       creation_time_s=_epoch(2025, 3, 3))
+    _link(test_db, aid, 777, user_id=None)
+    strava_year.append(_strava_act(777, "Old orphan", "2025-03-03T08:00:00Z", 30.0))
+
+    assert admin_client.post("/strava/reconcile/adopt?year=2026").json()["adopted"] == 0
+    owner = test_db._con.execute(
+        "SELECT user_id FROM activities WHERE id=?", (aid,)).fetchone()[0]
+    assert owner is None

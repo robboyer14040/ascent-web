@@ -457,6 +457,28 @@ class AscentDB:
         finally:
             con.close()
 
+    def adopt_orphan_activities(self, user_id: int, strava_ids: list) -> int:
+        """Give ownerless rows an owner. Returns how many were adopted.
+
+        Scoped to user_id IS NULL so it can only ever claim rows that belong to
+        nobody — never move an activity between two real users. Ids already
+        owned by this user are skipped, so re-running is harmless.
+        """
+        if not strava_ids:
+            return 0
+        placeholders = ",".join("?" * len(strava_ids))
+        con = sqlite3.connect(self.path, timeout=30)
+        try:
+            cur = con.execute(
+                f"UPDATE activities SET user_id = ? "
+                f"WHERE user_id IS NULL AND strava_activity_id IN ({placeholders})",
+                [user_id] + list(strava_ids),
+            )
+            con.commit()
+            return cur.rowcount
+        finally:
+            con.close()
+
     def get_strava_reconcile(self, user_id: int, year: int) -> dict:
         """Everything needed to reconcile one year against Strava.
 

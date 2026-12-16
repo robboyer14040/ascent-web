@@ -603,6 +603,43 @@ async def strava_reconcile_data(request: Request, year: Optional[int] = Query(No
     }
 
 
+@router.post("/reconcile/adopt")
+async def strava_reconcile_adopt(request: Request, year: Optional[int] = Query(None)):
+    """Claim this year's ownerless rows for the signed-in admin.
+
+    The only write this page makes. It touches rows with user_id IS NULL and
+    nothing else, so it cannot move an activity between two real users.
+    """
+    from app.auth import require_admin
+    from datetime import date
+    db  = db_getter()
+    uid = require_admin(request, db)
+    year = year or date.today().year
+
+    tokens = load_tokens(user_id=uid)
+    if not tokens.get("access_token"):
+        return {"error": "Strava is not connected for this account."}
+    if not tokens_are_fresh(tokens):
+        tokens = await refresh_tokens(tokens, user_id=uid)
+        save_tokens(tokens, user_id=uid)
+
+    strava_acts, err = await _fetch_strava_year(tokens["access_token"], year)
+    if err:
+        return {"error": err}
+
+    # Only adopt ids Strava still lists for this year and that the DB holds
+    # under no user — never a bare sweep of every orphan in the table.
+    local = db.get_strava_reconcile(uid, year)
+    mine  = {a["strava_id"] for a in local["mine"] if a["strava_id"]}
+    ids   = [
+        str(a.get("id")) for a in strava_acts
+        if str(a.get("id")) not in mine
+        and local["elsewhere"].get(str(a.get("id")), {}).get("user_id", "x") is None
+    ]
+    adopted = db.adopt_orphan_activities(uid, ids)
+    return {"adopted": adopted, "year": year}
+
+
 @router.get("/reconcile", response_class=HTMLResponse)
 async def strava_reconcile_page(request: Request):
     uid = get_session_user_id(request)

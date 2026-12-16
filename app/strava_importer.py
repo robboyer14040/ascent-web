@@ -570,7 +570,19 @@ class StravaImporter:
         Insert one Strava activity *summary* (no GPS streams) into the activities table.
         points_saved=0, points_count=0 — streams fetched later on demand.
         Returns the new DB row id, or None if skipped/failed.
+
+        user_id is required. A row written without one is owned by nobody: it is
+        invisible to every per-user query, so it never appears in the activity
+        list and is silently absent from every total, while still occupying the
+        Strava id. Guarding the sync route alone was not enough — the route is
+        one caller, and the damage is only repairable by hand.
         """
+        if user_id is None:
+            raise ValueError(
+                "insert_activity_summary requires user_id — a row with no owner "
+                "is invisible to the app and silently drops out of every total"
+            )
+
         strava_id  = _i(act.get("id"))
         if not strava_id:
             return None
@@ -687,9 +699,15 @@ class StravaImporter:
             con.close()
 
     # Keep old method name as alias for api.py compatibility
-    def insert_activity(self, act, streams, detail, gear_name, photo_filenames=None):
-        """Legacy method — inserts summary only (streams ignored, fetch on demand)."""
-        return self.insert_activity_summary(act, gear_name=gear_name)
+    def insert_activity(self, act, streams, detail, gear_name, photo_filenames=None,
+                        user_id=None):
+        """Legacy method — inserts summary only (streams ignored, fetch on demand).
+
+        Currently unused. It dropped user_id on the floor, so any revived caller
+        would have quietly produced ownerless rows; it now forwards it and the
+        insert rejects a missing one.
+        """
+        return self.insert_activity_summary(act, gear_name=gear_name, user_id=user_id)
 
     async def sync(
         self,
@@ -711,6 +729,9 @@ class StravaImporter:
           before_ts — only fetch activities before this unix timestamp (inclusive)
           gear_map  — {gear_id: gear_name} dict for equipment labelling
         """
+        if user_id is None:
+            raise ValueError("sync requires user_id — see insert_activity_summary")
+
         existing_ids = self.get_existing_strava_ids(user_id=user_id)
         headers      = {"Authorization": f"Bearer {access_token}"}
         page         = 1
