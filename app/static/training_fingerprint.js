@@ -123,8 +123,10 @@
     // No period here: the Distance & Ascent heading states it once for the page.
     if (titleEl) titleEl.textContent = 'Training Fingerprint';
 
-    if (_fpChart) { _fpChart.destroy(); _fpChart = null; }
-    if (noHREl)   noHREl.style.display = 'none';
+    // The old chart stays until the new one is ready. Destroying it here blanked
+    // the panel for the whole calculation, which looks like a failure rather
+    // than like work in progress — and nothing should change until it is done.
+    if (noHREl) noHREl.style.display = 'none';
 
     // ── Phase 1: fast — activity-table query, no zone join ───────────────────
     let phase1;

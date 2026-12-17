@@ -128,7 +128,7 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border2);col
   <div class="stat-grid">
     <div class="card"><div class="card-label">Activities</div><div class="card-val">{{ stats.get("total_activities",0)|int }}</div></div>
     <div class="card" id="stat-distance" data-mi="{{ stats.get('total_distance_mi',0) }}" data-km="{{ stats.get('total_distance_km',0) }}"><div class="card-label">Distance</div><div class="card-val">{{ stats.get("total_distance_mi",0) }}</div><div class="card-sub">{{ stats.get("total_distance_km",0) }} km</div></div>
-    <div class="card"><div class="card-label">Total Time</div><div class="card-val" style="font-size:1.3rem">{{ stats.get("total_active_hms","—") }}</div></div>
+    <div class="card"><div class="card-label">Total Time</div><div class="card-val" style="font-size:1.3rem">{{ stats.get("total_active_hms","—") }}</div><div class="card-sub">hours:minutes:seconds</div></div>
     <div class="card" id="stat-climbing" data-ft="{{ stats.get('total_climb_ft',0)|int }}" data-m="{{ stats.get('total_climb_m',0)|int }}"><div class="card-label">Ascent</div><div class="card-val">{{ "{:,}".format(stats.get("total_climb_ft",0)|int) }}</div><div class="card-sub">{{ "{:,}".format(stats.get("total_climb_m",0)|int) }} m</div></div>
     <div class="card"><div class="card-label">Avg Heart Rate</div><div class="card-val">{{ stats.get("avg_heartrate",0)|int }}</div><div class="card-sub">bpm</div></div>
     <div class="card" id="stat-longest" data-mi="{{ stats.get('longest_mi',0) }}"><div class="card-label">Longest</div><div class="card-val">{{ stats.get("longest_mi",0) }}</div><div class="card-sub">{{ "%.1f"|format(stats.get("longest_mi",0) * 1.60934) }} km</div></div>
@@ -654,12 +654,16 @@ function trackPanel(tagId, p) {
   });
 }
 
+const PANEL_TAGS = ['chartCalc', 'hreCalc', 'zoneCalc', 'fpCalc'];
+
 async function reloadAll() {
   const gen = ++_loadGen;               // anything still running is now stale
+  PANEL_TAGS.forEach(t => setCalculating(t, true));
   try {
     await loadChart(false);
     await loadRecent();
   } finally {
+    if (loadGenCurrent(gen)) PANEL_TAGS.forEach(t => setCalculating(t, false));
     // Animate the first paint, then stop. Panels finish seconds apart, so on a
     // reload the entry animations arrive as a series of separate flourishes —
     // which is the "redrawing over and over" rather than any repeated work.
