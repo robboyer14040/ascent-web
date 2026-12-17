@@ -87,7 +87,11 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border2);col
 .sport-sel-opt{display:flex;align-items:center;gap:.5rem;padding:.35rem .5rem;border-radius:5px;font-size:.8rem;cursor:pointer;white-space:nowrap}
 .sport-sel-opt:hover{background:var(--nav-hover)}
 .sport-sel-opt input{accent-color:var(--accent);cursor:pointer}
-.sport-sel-div{height:1px;background:var(--border);margin:.3rem .2rem}
+/* Separates the groupings from the individual types. --border is nearly the
+   menu's own colour, so this sets its own contrast against the surface. */
+.sport-sel-div{height:1px;background:rgba(255,255,255,.3);margin:.45rem .2rem}
+[data-theme="light"] .sport-sel-div{background:rgba(0,0,0,.22)}
+@media(prefers-color-scheme:light){:root:not([data-theme]) .sport-sel-div{background:rgba(0,0,0,.22)}}
 /* reload progress — indeterminate, only shown when a refresh outlasts a second */
 .reload-bar{display:none;height:3px;margin-top:.6rem;border-radius:2px;background:var(--surface2);overflow:hidden}
 .reload-bar.on{display:block}
