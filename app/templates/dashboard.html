@@ -740,8 +740,13 @@ async function loadChart(save = true) {
   currentData = data;
   updatePeriodStats(data);
   setCalculating('chartCalc', false);
+  // Time in Zone and the Fingerprint want the same zone totals for the same
+  // period. Fetch them once and let both read the result: the Fingerprint used
+  // to re-derive them a sub-period at a time, which on an all-time view meant
+  // seven more scans of twenty million points for an answer already in hand.
+  window._zonesReady = loadZoneCharts();
   await Promise.all([
-    trackPanel('zoneCalc', loadZoneCharts()),
+    trackPanel('zoneCalc', window._zonesReady),
     typeof loadHreChart         === 'function' ? trackPanel('hreCalc', loadHreChart())         : null,
     typeof loadFingerprintChart === 'function' ? trackPanel('fpCalc',  loadFingerprintChart()) : null,
   ]);
@@ -1056,7 +1061,7 @@ async function loadZoneCharts() {
     const total = missing.total;
 
     for (const actId of missing.activity_ids) {
-      if (!loadGenCurrent(gen)) { progressEl.style.display = 'none'; chartsEl.style.display = 'grid'; return; }
+      if (!loadGenCurrent(gen)) { chartsEl.style.display = 'grid'; return null; }
       try {
         const r = await fetch(`/api/activities/${actId}/fetch-points`, { method: 'POST' });
         if (r.status === 401) break;    // Strava not connected — stop fetching
@@ -1071,10 +1076,10 @@ async function loadZoneCharts() {
   let data;
   try {
     const r = await fetch(`/api/stats/zones${params}`);
-    if (!r.ok) return;
+    if (!r.ok) return null;
     data = await r.json();
-  } catch(e) { return; }
-  if (!loadGenCurrent(gen)) return;        // a newer filter won while we waited
+  } catch(e) { return null; }
+  if (!loadGenCurrent(gen)) return data;   // a newer filter won while we waited
 
   // No period here: the Distance & Ascent heading states it once for the page.
   document.getElementById('zoneSectionTitle').textContent = 'Time in Zone';
@@ -1104,6 +1109,7 @@ async function loadZoneCharts() {
     if (pwZoneChart) pwZoneChart.destroy();
     pwZoneChart = buildZoneChart('pwZoneChart', PW_ZONE_LABELS, data.power_zones_min, ZONE_COLORS);
   }
+  return data;
 }
 
 // ── Init ──────────────────────────────────────────────────────────────────────

@@ -104,43 +104,7 @@
 
   // Build a list of /api/stats/zones query strings to fetch incrementally.
   // For week→one call; month→weeks; year→months; all-time→years.
-  function zoneSubPeriods() {
-    const period = typeof currentPeriod !== 'undefined' ? currentPeriod : 'year';
-    const _sel   = id => (typeof selVal === 'function' ? selVal(id) : '') || '';
-    // Sport filter from the dashboard; '' when all activity types are selected.
-    const tq  = typeof typesQuery === 'function' ? typesQuery() : '';
-    const amp = tq ? '&' + tq : '';
 
-    // A custom range is one window, not a series of weeks or months.
-    const cr = typeof customRange !== 'undefined' ? customRange : null;
-    if (cr) return [`?start=${cr.start}&end=${cr.end}${amp}`];
-
-    if (period === 'week') {
-      const week = _sel('weekSel');
-      return week ? [`?week_start=${week}${amp}`] : [];
-    }
-
-    if (period === 'month') {
-      const y = parseInt(_sel('yearSel'))  || new Date().getFullYear();
-      const m = parseInt(_sel('monthSel')) || (new Date().getMonth() + 1);
-      if (typeof getWeeksInMonth === 'function') {
-        return getWeeksInMonth(y, m).map(w => `?week_start=${w.value}${amp}`);
-      }
-      return [`?year=${y}&month=${m}${amp}`];
-    }
-
-    // year or all-time
-    const year = _sel('yearSel');
-    if (year) {
-      return Array.from({ length: 12 }, (_, i) => `?year=${year}&month=${i + 1}${amp}`);
-    }
-    // all-time: read available years from the select
-    const yearSel = document.getElementById('yearSel');
-    const years   = yearSel
-      ? [...yearSel.options].map(o => o.value).filter(v => v)
-      : [];
-    return years.length ? years.map(y => `?year=${y}${amp}`) : [tq ? '?' + tq : ''];
-  }
 
   // ── main ────────────────────────────────────────────────────────────────────
 
@@ -193,50 +157,30 @@
     };
 
     // ── Zone data, gathered before anything is drawn ─────────────────────────
-    const subPeriods = zoneSubPeriods();
-    if (!subPeriods.length) { draw(phase1); return; }
-
-    const total     = subPeriods.length;
-    const accZones  = [0, 0, 0, 0, 0];
-    let   hasHR     = false;
-    let   maxHRKnown = null;   // null = not yet checked
-
-    for (let i = 0; i < total; i++) {
-      if (!current()) return;
-      let zd;
-      try {
-        const r = await fetch(`/api/stats/zones${subPeriods[i]}`);
-        if (!r.ok) continue;
-        zd = await r.json();
-      } catch (_) { continue; }
-
-      // If max_hr not set on first call, bail — no HR data available
-      if (maxHRKnown === null) {
-        maxHRKnown = !!zd.max_hr;
-        if (!maxHRKnown) {
-          if (noHREl) noHREl.style.display = '';
-          break;
-        }
-      }
-
-      // Accumulate zone minutes
-      (zd.hr_zones_min || []).forEach((v, j) => { accZones[j] += v; });
-      if (accZones.some(v => v > 0)) hasHR = true;
-    }
-
-    // Redraw once, with the totals, rather than animating the chart after every
-    // sub-period: a year view meant twelve consecutive redraws of the same
-    // shape, which read as the page thrashing.
+    // Endurance and intensity are shares of the same HR-zone totals the Time
+    // in Zone panel already fetched for this very period. Read its result
+    // rather than re-deriving it: doing so period-by-period cost one scan of
+    // twenty million points per sub-period, seven of them on an all-time view,
+    // for figures that were already on the page.
+    let zd = null;
+    try { zd = await window._zonesReady; } catch (_) { zd = null; }
     if (!current()) return;                 // a newer filter owns the panel now
 
-    const zTotal = accZones.reduce((a, b) => a + b, 0);
+    if (!zd || !zd.max_hr) {
+      if (noHREl) noHREl.style.display = '';
+      draw(phase1);
+      return;
+    }
+
+    const hz     = zd.hr_zones_min || [];
+    const zTotal = hz.reduce((a, b) => a + b, 0);
     draw(zTotal > 0
       ? { ...phase1, has_hr: true,
-          endurance: Math.round((accZones[0] + accZones[1]) / zTotal * 100),
-          intensity: Math.round((accZones[3] + accZones[4]) / zTotal * 100) }
+          endurance: Math.round((hz[0] + hz[1]) / zTotal * 100),
+          intensity: Math.round((hz[3] + hz[4]) / zTotal * 100) }
       : phase1);
 
-    if (noHREl && hasHR) noHREl.style.display = 'none';
+    if (noHREl && zTotal > 0) noHREl.style.display = 'none';
   };
 })();
 
