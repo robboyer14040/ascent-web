@@ -93,8 +93,8 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border2);col
 [data-theme="light"] .sport-sel-div{background:rgba(0,0,0,.22)}
 @media(prefers-color-scheme:light){:root:not([data-theme]) .sport-sel-div{background:rgba(0,0,0,.22)}}
 /* reload progress — indeterminate, only shown when a refresh outlasts a second */
-.reload-bar{display:none;height:3px;margin-top:.6rem;border-radius:2px;background:var(--surface2);overflow:hidden}
-.reload-bar.on{display:block}
+.reload-bar{visibility:hidden;height:3px;margin-top:.6rem;border-radius:2px;background:var(--surface2);overflow:hidden}
+.reload-bar.on{visibility:visible}
 .reload-bar-fill{width:40%;height:100%;border-radius:2px;background:var(--accent);animation:reload-slide 1.1s ease-in-out infinite}
 @keyframes reload-slide{0%{transform:translateX(-100%)}100%{transform:translateX(350%)}}
 /* zone fetch progress */
@@ -668,6 +668,10 @@ async function reloadAll() {
   } finally {
     clearTimeout(_barTimer);
     if (loadGenCurrent(gen)) _showReloadBar(false);
+    // Animate the first paint, then stop. Panels finish seconds apart, so on a
+    // reload the entry animations arrive as a series of separate flourishes —
+    // which is the "redrawing over and over" rather than any repeated work.
+    if (window.Chart) Chart.defaults.animation = false;
   }
 }
 

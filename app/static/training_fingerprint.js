@@ -247,7 +247,10 @@
       _lastData = updated;
       if (_fpChart) {
         _fpChart.data.datasets[0].data = AXES.map(a => updated[a.key] ?? 0);
-        _fpChart.update('active');
+        // 'none', not 'active': this lands when the reload is already finished,
+        // so an animation here plays after the progress bar has gone and reads
+        // as the page redrawing itself unprompted.
+        _fpChart.update('none');
       }
       updateLegend(updated);
     }
