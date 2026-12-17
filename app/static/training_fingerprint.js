@@ -35,13 +35,6 @@
 
   // ── helpers ──────────────────────────────────────────────────────────────────
 
-  function setLoading(msg) {
-    const el = document.getElementById('fingerprintLoading');
-    if (!el) return;
-    if (msg) { el.textContent = msg; el.style.display = ''; }
-    else      { el.style.display = 'none'; }
-  }
-
   function updateLegend(data) {
     const legendEl = document.getElementById('fingerprintLegend');
     if (!legendEl) return;
@@ -168,19 +161,17 @@
 
     if (_fpChart) { _fpChart.destroy(); _fpChart = null; }
     if (noHREl)   noHREl.style.display = 'none';
-    setLoading('Building chart…');
 
     // ── Phase 1: fast — activity-table query, no zone join ───────────────────
     let phase1;
     try {
       const sep = params ? '&' : '?';
       const r   = await fetch(`/api/stats/fingerprint${params}${sep}skip_zones=true`);
-      if (!r.ok) { setLoading(null); return; }
+      if (!r.ok) return;
       phase1 = await r.json();
-    } catch (_) { setLoading(null); return; }
+    } catch (_) { return; }
 
     if (!phase1.has_data) {
-      setLoading(null);
       if (noDataEl) { noDataEl.textContent = 'No activity data for this period.'; noDataEl.style.display = ''; }
       if (canvas)   canvas.style.display = 'none';
       const legendEl = document.getElementById('fingerprintLegend');
@@ -191,18 +182,19 @@
     if (noDataEl) noDataEl.style.display = 'none';
     if (canvas)   canvas.style.display = '';
 
-    _lastData = phase1;
-    updateLegend(phase1);
-
     const ctx = canvas?.getContext('2d');
-    if (!ctx) { setLoading(null); return; }
+    if (!ctx) return;
 
-    // Render immediately — animates from 0
-    _fpChart = createChart(ctx, phase1);
+    const draw = (data) => {
+      _lastData = data;
+      if (_fpChart) _fpChart.destroy();
+      _fpChart = createChart(ctx, data);
+      updateLegend(data);
+    };
 
-    // ── Phase 2: progressive zone loading ────────────────────────────────────
+    // ── Zone data, gathered before anything is drawn ─────────────────────────
     const subPeriods = zoneSubPeriods();
-    if (!subPeriods.length) { setLoading(null); return; }
+    if (!subPeriods.length) { draw(phase1); return; }
 
     const total     = subPeriods.length;
     const accZones  = [0, 0, 0, 0, 0];
@@ -210,8 +202,7 @@
     let   maxHRKnown = null;   // null = not yet checked
 
     for (let i = 0; i < total; i++) {
-      if (!current()) { setLoading(null); return; }
-      setLoading(`Loading HR zones… ${i + 1} / ${total}`);
+      if (!current()) return;
       let zd;
       try {
         const r = await fetch(`/api/stats/zones${subPeriods[i]}`);
@@ -236,27 +227,16 @@
     // Redraw once, with the totals, rather than animating the chart after every
     // sub-period: a year view meant twelve consecutive redraws of the same
     // shape, which read as the page thrashing.
+    if (!current()) return;                 // a newer filter owns the panel now
+
     const zTotal = accZones.reduce((a, b) => a + b, 0);
-    if (current() && zTotal > 0) {
-      const updated = {
-        ...phase1,
-        has_hr:    true,
-        endurance: Math.round((accZones[0] + accZones[1]) / zTotal * 100),
-        intensity: Math.round((accZones[3] + accZones[4]) / zTotal * 100),
-      };
-      _lastData = updated;
-      if (_fpChart) {
-        _fpChart.data.datasets[0].data = AXES.map(a => updated[a.key] ?? 0);
-        // 'none', not 'active': this lands when the reload is already finished,
-        // so an animation here plays after the progress bar has gone and reads
-        // as the page redrawing itself unprompted.
-        _fpChart.update('none');
-      }
-      updateLegend(updated);
-    }
+    draw(zTotal > 0
+      ? { ...phase1, has_hr: true,
+          endurance: Math.round((accZones[0] + accZones[1]) / zTotal * 100),
+          intensity: Math.round((accZones[3] + accZones[4]) / zTotal * 100) }
+      : phase1);
 
     if (noHREl && hasHR) noHREl.style.display = 'none';
-    setLoading(null);
   };
 })();
 

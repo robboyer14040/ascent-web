@@ -1,7 +1,7 @@
 <!-- Training Fingerprint — radar chart showing training identity -->
 <div class="section" id="fingerprint-section">
   <div class="section-head">
-    <h2 id="fingerprintTitle">Training Fingerprint</h2>
+    <div class="head-title"><h2 id="fingerprintTitle">Training Fingerprint</h2><span class="calc-tag" id="fpCalc"></span></div>
   </div>
   <div class="chart-card" style="padding-top:0;padding-bottom:0">
     <div id="fingerprintNoData" style="display:none;color:var(--muted);font-size:.8rem;padding:.5rem 0"></div>
@@ -10,7 +10,6 @@
         <div style="position:relative;height:440px">
           <canvas id="fingerprintChart"></canvas>
         </div>
-        <div id="fingerprintLoading" style="display:none;text-align:center;font-size:.78rem;font-weight:600;color:var(--muted);margin-top:.5rem"></div>
       </div>
       <div id="fingerprintLegend" style="flex:1;min-width:160px;font-size:.82rem;line-height:2.1"></div>
     </div>
