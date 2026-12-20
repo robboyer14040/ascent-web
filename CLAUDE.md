@@ -51,15 +51,6 @@ Transform tasks into verifiable goals:
 - "Fix the bug" → "Write a test that reproduces it, then make it pass"
 - "Refactor X" → "Ensure tests pass before and after"
 
-For multi-step tasks, state a brief plan:
-```
-1. [Step] → verify: [check]
-2. [Step] → verify: [check]
-3. [Step] → verify: [check]
-```
-
-Strong success criteria let you loop independently. Weak criteria ("make it work") require constant clarification.
-
 
 ## Project Overview
 
@@ -122,16 +113,17 @@ browser verification — the JS harness only covers the pure helpers.
 
 **Key files:**
 - `app/main.py` — FastAPI entry, lifespan setup, router wiring
-- `app/db.py` — All SQLite queries; the core data layer (~51KB)
+- `app/db.py` — The core SQLite data layer (some routers also run their own queries)
 - `app/auth.py` — bcrypt password hashing + itsdangerous session tokens
-- `app/routers/` — Route handlers split by domain: `activities`, `api`, `auth`, `coach`, `fitgpx` (GPX/FIT export+import), `photos`, `route_builder` (route planning), `settings`, `strava`, `tours` (shared tours with per-user stage completion), `weather`
-- `app/templates/` — Jinja2 templates; partials are prefixed with `_`. JavaScript is extracted to `.js` files that live alongside the templates (e.g. `main.js`, `coach.js`, `activity_detail.js`).
+- `app/routers/` — Route handlers split by domain: `activities`, `api`, `auth`, `coach`, `fitgpx` (GPX/FIT export+import), `forecast`, `photos`, `route_builder` (route planning), `settings`, `strava`, `tour_blog`, `tours` (shared tours with per-user stage completion), `weather`
+- `app/templates/` — Jinja2 templates; partials are prefixed with `_`.
+- `app/static/` — JavaScript extracted from the templates (e.g. `main.js`, `coach.js`, `activity_detail.js`).
 
-**Router dependency injection pattern:** Routers receive `db_getter` and `templates` at startup in `main.py` rather than using FastAPI's `Depends()`. Each router module has a `create_router(db_getter, templates)` factory function.
+**Router dependency injection pattern:** Each router module declares a module-level `db_getter` (and `templates` if it renders pages), which `main.py` assigns, rather than using FastAPI's `Depends()`. A new router needs both the assignment and `include_router` in `main.py`.
 
-**Auth pattern:** No middleware. Each route manually calls `get_session_user_id(request)` from `app/auth.py` and redirects to login if unauthenticated.
+**Auth pattern:** No middleware; each route checks auth itself using `app/auth.py`. Page routes call `get_session_user_id(request)` and redirect to login. API routes use `require_user`, `require_admin`, `require_activity_access` or `require_segment_access`, which raise 401/403.
 
-**Multi-tenancy:** All DB queries accept a `user_id` parameter to scope data per user. Users can have separate Ascent `.db` files stored in their settings.
+**Multi-tenancy:** All users share one database. List and aggregate queries take a `user_id`, but single-record lookups such as `get_activity()` and `get_segment()` do not check ownership. Routes that load one by ID must authorize it with `require_activity_access()` or `require_segment_access()` from `app/auth.py`. Switching the database file is admin-only and affects the whole server.
 
 **Lazy table creation:** Coach and user-related tables use `CREATE TABLE IF NOT EXISTS` on first access rather than upfront migrations.
 
@@ -140,11 +132,11 @@ browser verification — the JS harness only covers the pure helpers.
 The Ascent SQLite schema has non-obvious unit conventions:
 
 - `points.latitude_e7` / `longitude_e7` — stored as plain degrees (naming is misleading; not multiplied by 1e7)
-- `points.orig_altitude_cm` — centimetres (convert to feet: `× (1/100) × 3.28084`)
+- `points.orig_altitude_cm` — feet, despite the name (no conversion needed; `× 0.3048` for metres)
 - `points.temperature_c10` — tenths of °F, not °C
 - `activities.attributes_json` — flat NSArray serialized as `["key", "value", "key", "value", ...]`
 
-Tables added by migrations: `users`, `coach_goals`, `coach_messages`, `strava_tokens`, `user_settings`.
+`scripts/migrate_add_users.py` creates `users`, `invites` and `password_reset_tokens`; `scripts/migrate_step2.py` adds `user_id` to `activities` and `segments`. Strava tokens are in `users.strava_tokens_json`, and profile settings are in `user_profile_v2`.
 
 ## Environment Variables
 
@@ -154,6 +146,8 @@ SECRET_KEY           # Session signing key (required for production)
 STRAVA_CLIENT_ID     # Optional: Strava OAuth
 STRAVA_CLIENT_SECRET # Optional: Strava OAuth
 STRAVA_REDIRECT_URI  # Optional: Strava callback URL
+STRAVA_AUTH_REDIRECT_URI    # Optional: callback URL for Strava login
+STRAVA_WEBHOOK_VERIFY_TOKEN # Optional: Strava webhook verification token
 ANTHROPIC_API_KEY    # Optional: AI Coach feature
 ASCENT_HTTPS         # Optional: force secure cookies (set true on Fly.io)
 ASCENT_TEMPLATE_DIR  # Optional: override template path (for bundled apps)
@@ -171,10 +165,10 @@ STADIA_API_KEY       # Optional: Stadia Maps tile API key (route builder; falls 
 After every fix or feature, bump the patch version in `app/main.py`:
 
 ```python
-templates.env.globals["app_version"] = "v0.1.X"
+templates.env.globals["app_version"] = "vMAJOR.MINOR.PATCH"
 ```
 
-Increment the third number (e.g. `v0.1.96` → `v0.1.97`). The third number can be up to 3 digits (e.g. `v0.5.0` → `v0.5.1` → … → `v0.5.100`). This is the single source of truth for the version displayed in the UI.
+Read the current value and increment only the third number, which can be up to 3 digits. This is the single source of truth for the version displayed in the UI.
 
 ## Deployment
 
@@ -182,5 +176,5 @@ Deployed on Fly.io (`fly.toml`): region `sjc`, 2GB RAM, persistent volume `ascen
 
 
 ## Local Server
-Always keep a local server running for testing, on port 8011.  Start the server so that it can be connected to from any device on the LAN
+Start a local server only when testing needs one, on port 8000, and stop it when testing is done. Add `--host 0.0.0.0` to the dev server command so any device on the LAN can connect.
 
