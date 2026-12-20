@@ -45,18 +45,31 @@ def _track_ft(con, activity_id):
         f"ORDER BY wall_clock_delta_s ASC, active_time_delta_s ASC", (activity_id,))]
 
 
+def _starts_by_point(con, owner):
+    """{(lat, lon): [activity_id, ...]} keyed by each of the owner's activities'
+    first valid point. One indexed lookup per activity (points is far too large
+    to scan once per stage)."""
+    starts = {}
+    for (aid,) in con.execute("SELECT id FROM activities WHERE user_id=?", (owner,)):
+        row = con.execute(
+            f"SELECT latitude_e7, longitude_e7 FROM points WHERE track_id=? AND {_VALID_GPS} "
+            f"ORDER BY wall_clock_delta_s ASC, active_time_delta_s ASC LIMIT 1", (aid,)).fetchone()
+        if row:
+            starts.setdefault((row[0], row[1]), []).append(aid)
+    return starts
+
+
 def find_affected(con):
     """Yield (stage_id, tour_id, stage_name, activity_id, old_climb, new_stats)."""
     stages = con.execute(
         "SELECT s.id, s.tour_id, s.name, s.climb_ft, s.start_lat, s.start_lon, t.created_by "
         "FROM tour_stages s JOIN tours t ON t.id = s.tour_id "
         "WHERE s.start_lat IS NOT NULL ORDER BY s.tour_id, s.stage_num").fetchall()
+    starts = {}
     for sid, tid, name, climb, lat, lon, owner in stages:
-        candidates = con.execute(
-            "SELECT DISTINCT p.track_id FROM points p JOIN activities a ON a.id = p.track_id "
-            "WHERE a.user_id = ? AND p.latitude_e7 = ? AND p.longitude_e7 = ?",
-            (owner, lat, lon)).fetchall()
-        for (aid,) in candidates:
+        if owner not in starts:
+            starts[owner] = _starts_by_point(con, owner)
+        for aid in starts[owner].get((lat, lon), []):
             track = _track_ft(con, aid)
             if len(track) < 2 or (track[0][0], track[0][1]) != (lat, lon):
                 continue
