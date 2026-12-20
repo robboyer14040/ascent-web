@@ -20,7 +20,7 @@ ACTUAL SCHEMA (from inspect_db.py output):
   points (372,399 rows):
     id, track_id, wall_clock_delta_s, active_time_delta_s,
     latitude_e7, longitude_e7,   ← already degrees (not ×1e7!)
-    orig_altitude_cm,            ← centimetres
+    orig_altitude_cm,            ← feet (despite the name)
     heartrate_bpm, cadence_rpm,
     temperature_c10,             ← tenths of °F (NOT °C! 60.8 = 60.8°F in Santa Cruz)
     speed_mps, power_w, orig_distance_m, flags
@@ -43,7 +43,7 @@ attributes_json keys (from tableInfo_json in meta):
 Unit notes:
   distance_mi         → miles (stored directly)
   src_distance        → miles
-  orig_altitude_cm    → cm → ft: × (1/100) × 3.28084
+  orig_altitude_cm    → feet already (× 0.3048 for metres)
   speed_mps           → mph: × 2.23694
   temperature_c10     → tenths of °F → °F: ÷ 10
   orig_distance_m     → metres (cumulative within track)

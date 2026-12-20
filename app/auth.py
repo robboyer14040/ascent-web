@@ -192,6 +192,34 @@ def require_segment_access(request: Request, db, segment_id: int,
         return uid, seg
     raise HTTPException(403, "Not your segment")
 
+# ── Share-link access ─────────────────────────────────────────────────────────
+# Public share pages load photos by activity id. The page sets this cookie so
+# those requests carry the link's token; it is checked against the share tables
+# on every request, so revoking a link cuts off its photos too.
+
+SHARE_COOKIE = "ascent_shares"
+_MAX_SHARE_TOKENS = 10
+
+
+def get_share_tokens(request: Request) -> list:
+    """Share tokens of the public pages this browser has opened, newest first."""
+    raw = request.cookies.get(SHARE_COOKIE, "")
+    return [t for t in raw.split(".") if t.isalnum()][:_MAX_SHARE_TOKENS]
+
+
+def remember_share_token(request: Request, response, token: str):
+    """Record a (validated) share token on the response. Returns the response."""
+    tokens = [token] + [t for t in get_share_tokens(request) if t != token]
+    response.set_cookie(
+        SHARE_COOKIE,
+        ".".join(tokens[:_MAX_SHARE_TOKENS]),
+        max_age=30 * 86400,
+        httponly=True,
+        samesite="lax",
+        secure=_env_true("ASCENT_HTTPS"),
+    )
+    return response
+
 # ── Invite token helpers ──────────────────────────────────────────────────────
 
 def generate_invite_token() -> str:

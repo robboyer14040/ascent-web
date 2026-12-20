@@ -78,13 +78,15 @@ def load_tokens(user_id: Optional[int] = None) -> dict:
     return {}
 
 def save_tokens(tokens: dict, user_id: Optional[int] = None):
-    """Save tokens to DB for user_id, and keep file in sync for compatibility."""
+    """Save tokens to DB for user_id, or to the legacy file (single-user mode only)."""
     if user_id is not None:
+        # Never mirror a known user's tokens to the shared file: it is what
+        # load_tokens(None) hands to callers with no user.
         try:
             db_getter().update_user_strava_tokens(user_id, tokens)
         except Exception:
             pass
-    # Also write file for backward compatibility
+        return
     try:
         _tokens_path().write_text(json.dumps(tokens, indent=2))
     except Exception:

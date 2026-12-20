@@ -21,6 +21,8 @@ from fastapi import APIRouter, HTTPException, Request, UploadFile, File
 log = logging.getLogger('photos')
 from fastapi.responses import FileResponse, StreamingResponse
 
+from app.auth import get_session_user_id, get_share_tokens, require_activity_access
+
 router = APIRouter()
 db_getter = None   # injected by main.py
 
@@ -458,6 +460,54 @@ async def resolve_photos(activity_id: int, force: bool = False) -> dict:
 
     return {"filenames": final, "video_map": final_video_map, "caption_map": final_caption_map, "location_map": final_location_map}
 
+# ── Access control ────────────────────────────────────────────────────────────
+
+def _shared_by_link(activity_id: int, tokens: list) -> bool:
+    """True if one of these share tokens covers the activity: its own share link,
+    or a tour share whose attempt window contains it."""
+    from app.routers.activities import _ensure_activity_shares_table
+    from app.routers.tours import (_attempt_window, _ensure_tables,
+                                   _list_attempts, _resolve_attempt)
+    con = sqlite3.connect(db_getter().path, timeout=10)
+    try:
+        _ensure_activity_shares_table(con)
+        _ensure_tables(con)
+        ph = ",".join("?" * len(tokens))
+        if con.execute(
+            f"SELECT 1 FROM activity_shares WHERE activity_id=? AND token IN ({ph})",
+            [activity_id] + tokens,
+        ).fetchone():
+            return True
+        for tour_id, uid, attempt_id in con.execute(
+            f"SELECT tour_id, user_id, attempt_id FROM tour_shares WHERE token IN ({ph})",
+            tokens,
+        ).fetchall():
+            attempts = _list_attempts(con, tour_id, uid)
+            attempt  = _resolve_attempt(attempts, attempt_id)
+            if attempt is None:
+                continue
+            start, end = _attempt_window(attempts, attempt)
+            # Same UTC-day window as tours._global_stage_matching.
+            if con.execute(
+                "SELECT 1 FROM activities WHERE id=? AND user_id=? AND "
+                "date(COALESCE(creation_time_override_s, creation_time_s), 'unixepoch') "
+                "BETWEEN ? AND ?",
+                (activity_id, uid, start, end),
+            ).fetchone():
+                return True
+        return False
+    finally:
+        con.close()
+
+
+def _require_media_access(request: Request, activity_id: int):
+    """Allow whoever may view the activity, plus visitors holding its share link."""
+    tokens = get_share_tokens(request)
+    if tokens and _shared_by_link(activity_id, tokens):
+        return
+    require_activity_access(request, db_getter(), activity_id)
+
+
 # ── API endpoints ──────────────────────────────────────────────────────────────
 
 def first_local_image(activity_id: int) -> Optional[Path]:
@@ -497,11 +547,12 @@ def first_local_image(activity_id: int) -> Optional[Path]:
 
 
 @router.get("/activities/{activity_id}/photos")
-async def get_photos(activity_id: int):
+async def get_photos(activity_id: int, request: Request):
     """
     Return available photos and video HLS URLs for an activity.
     Response includes a `media` array with type info for the frontend.
     """
+    _require_media_access(request, activity_id)
     result       = await resolve_photos(activity_id)
     filenames    = result["filenames"]
     video_map    = result.get("video_map") or {}
@@ -549,12 +600,13 @@ async def get_photos(activity_id: int):
 
 
 @router.get("/photos/{activity_id}/{filename}/download")
-async def download_media(activity_id: int, filename: str):
+async def download_media(activity_id: int, filename: str, request: Request):
     """
     Download endpoint for photos and videos.
     - Images: served with Content-Disposition: attachment.
     - Videos: HLS segments are fetched from CDN and streamed back as concatenated MPEG-TS.
     """
+    _require_media_access(request, activity_id)
     info = _get_info(activity_id)
     if not info or not info["strava_id"]:
         raise HTTPException(404, "Activity not found")
@@ -626,8 +678,9 @@ async def download_media(activity_id: int, filename: str):
 
 
 @router.get("/photos/{activity_id}/{filename}")
-async def serve_photo(activity_id: int, filename: str):
+async def serve_photo(activity_id: int, filename: str, request: Request):
     """Serve a photo/thumbnail from support/photos/{strava_id}/."""
+    _require_media_access(request, activity_id)
     info = _get_info(activity_id)
     if not info or not info["strava_id"]:
         raise HTTPException(404, "Activity not found")
@@ -674,7 +727,6 @@ def _media_type_for(filename: str) -> str:
 @router.post("/activities/{activity_id}/upload-media")
 async def upload_media(request: Request, activity_id: int,
                        files: List[UploadFile] = File(...)):
-    from app.auth import get_session_user_id
     uid = get_session_user_id(request)
     if not uid:
         raise HTTPException(401, "Not authenticated")
@@ -728,7 +780,8 @@ async def upload_media(request: Request, activity_id: int,
 
 
 @router.get("/user-uploads/{activity_id}/{filename}/download")
-async def download_user_upload(activity_id: int, filename: str):
+async def download_user_upload(activity_id: int, filename: str, request: Request):
+    _require_media_access(request, activity_id)
     dest_dir  = _user_uploads_dir(activity_id)
     file_path = dest_dir / filename
     try:
@@ -747,7 +800,6 @@ async def download_user_upload(activity_id: int, filename: str):
 
 @router.post("/activities/{activity_id}/set-media-caption")
 async def set_media_caption(request: Request, activity_id: int):
-    from app.auth import get_session_user_id
     uid = get_session_user_id(request)
     if not uid:
         raise HTTPException(401, "Not authenticated")
@@ -810,7 +862,8 @@ async def set_media_caption(request: Request, activity_id: int):
 
 
 @router.get("/user-uploads/{activity_id}/{filename}")
-async def serve_user_upload(activity_id: int, filename: str):
+async def serve_user_upload(activity_id: int, filename: str, request: Request):
+    _require_media_access(request, activity_id)
     dest_dir  = _user_uploads_dir(activity_id)
     file_path = dest_dir / filename
     try:

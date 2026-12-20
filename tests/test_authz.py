@@ -716,3 +716,324 @@ def test_owner_still_reads_their_own_stats_and_coach_state(authed_client, add_ac
     for path in ("/api/stats/recent", "/api/stats/monthly", "/api/stats/yearly",
                  "/api/coach/state", "/api/settings/keys"):
         assert authed_client.get(path).status_code == 200, path
+
+
+# ── Strava-backed activity routes, the token file, and photos ─────────────────
+# The owner's share_activities setting is what lets other users view an activity
+# on the Activities page, so every rule is pinned both ways.
+
+@pytest.fixture
+def strava_stub(monkeypatch, test_db, db_path):
+    """Stub Strava. Records whose token was asked for and any edit pushed."""
+    import httpx
+    import app.routers.api as api_mod
+    import app.routers.photos as photos_mod
+    import app.routers.strava as strava_mod
+    monkeypatch.setenv("ASCENT_DB_PATH", db_path)
+    photos_mod._ensure_video_column()      # lazily added; resync writes to it
+    calls = {"token_for": [], "pushed": []}
+
+    async def fake_token(user_id=None):
+        calls["token_for"].append(user_id)
+        return f"token-{user_id}"
+
+    async def fake_push(**kw):
+        calls["pushed"].append(kw["name"])
+
+    async def fake_photos(activity_id, force=False):
+        return {"filenames": [], "video_map": {}}
+
+    async def fake_get(self, url, **kw):
+        body = ({"latlng": {"data": [[40.0, -105.0], [40.1, -105.1]]},
+                 "time": {"data": [0, 10]}} if url.endswith("/streams")
+                else {"id": 99, "name": "From Strava"})
+        return httpx.Response(200, json=body, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(strava_mod, "get_fresh_token", fake_token)
+    monkeypatch.setattr(api_mod, "_push_activity_to_strava", fake_push)
+    monkeypatch.setattr(photos_mod, "resolve_photos", fake_photos)
+    monkeypatch.setattr(httpx.AsyncClient, "get", fake_get)
+    return calls
+
+
+def _strava_activity(test_db, add_activity, owner, **kw):
+    aid = add_activity(user_id=owner, name="Ride", **kw)
+    test_db._con.execute(
+        "UPDATE activities SET strava_activity_id=99 WHERE id=?", (aid,))
+    test_db._con.commit()
+    return aid
+
+
+@pytest.mark.parametrize("leaf", ("fetch-points", "resync"))
+def test_strava_routes_refuse_anon_and_unshared_peer(client, make_user, add_activity,
+                                                     test_db, strava_stub, leaf):
+    owner, peer = make_user(), make_user()
+    aid = _strava_activity(test_db, add_activity, owner)
+    path = f"/api/activities/{aid}/{leaf}"
+    assert client.post(path).status_code == 401
+    assert _client_for(peer).post(path).status_code == 403
+    assert strava_stub["token_for"] == []
+
+
+@pytest.mark.parametrize("leaf", ("fetch-points", "resync"))
+def test_strava_routes_serve_owner_and_shared_peer(client, make_user, add_activity,
+                                                   test_db, strava_stub, leaf):
+    owner, peer = make_user(), make_user()
+    _set_sharing(test_db, owner, activities=1)
+    aid = _strava_activity(test_db, add_activity, owner)
+    path = f"/api/activities/{aid}/{leaf}"
+    for uid in (owner, peer):
+        r = _client_for(uid).post(path)
+        assert r.status_code == 200, r.text
+    assert set(strava_stub["token_for"]) == {owner}     # always the owner's connection
+
+
+def test_only_the_owners_resync_pushes_pending_edits(client, make_user, add_activity,
+                                                     test_db, strava_stub):
+    owner, peer = make_user(), make_user()
+    _set_sharing(test_db, owner, activities=1)
+    aid = _strava_activity(test_db, add_activity, owner)
+    test_db.update_activity_local(aid, owner, name="Unsent title")
+
+    assert _client_for(peer).post(f"/api/activities/{aid}/resync").status_code == 200
+    assert strava_stub["pushed"] == []
+    assert test_db.get_activity(aid)["local_edited_at"]
+
+    assert _client_for(owner).post(f"/api/activities/{aid}/resync").status_code == 200
+    assert strava_stub["pushed"] == ["Unsent title"]
+
+
+def test_backfill_bboxes_needs_login_and_stays_in_own_rows(client, make_user,
+                                                           add_activity, test_db):
+    owner, peer = make_user(), make_user()
+    _strava_activity(test_db, add_activity, owner)
+    assert client.post("/api/activities/backfill-bboxes").status_code == 401
+    r = _client_for(peer).post("/api/activities/backfill-bboxes")
+    assert (r.status_code, r.json()["remaining"]) == (200, 0)
+
+
+def test_user_tokens_are_not_mirrored_to_the_shared_file(client, make_user, test_db,
+                                                         tmp_path, monkeypatch):
+    import app.routers.strava as strava_mod
+    token_file = tmp_path / "strava_tokens.json"
+    monkeypatch.setattr(strava_mod, "_tokens_path", lambda: token_file)
+    uid = make_user()
+    strava_mod.save_tokens({"access_token": "a", "refresh_token": "r"}, user_id=uid)
+    assert not token_file.exists()
+    assert strava_mod.load_tokens(uid)["access_token"] == "a"
+    assert strava_mod.load_tokens(None) == {}
+
+
+@pytest.fixture
+def photo_activity(client, make_user, add_activity, test_db, db_path, monkeypatch):
+    """An activity with one Strava photo and one user upload on disk."""
+    import json
+    from pathlib import Path
+    monkeypatch.setenv("ASCENT_DB_PATH", db_path)
+    owner = make_user()
+    aid = _strava_activity(test_db, add_activity, owner)
+    test_db._con.execute("UPDATE activities SET local_media_items_json=? WHERE id=?",
+                         (json.dumps(["p.jpg"]), aid))
+    test_db._con.commit()
+    support = Path(db_path).parent / "support"
+    for d, fn in ((support / "photos" / "99", "p.jpg"),
+                  (support / "user_uploads" / str(aid), "u.jpg")):
+        d.mkdir(parents=True)
+        (d / fn).write_bytes(b"img")
+
+    async def no_download(*a, **kw):
+        return None, None, None, None
+    import app.routers.photos as photos_mod
+    monkeypatch.setattr(photos_mod, "_download_from_strava", no_download)
+    return owner, aid
+
+
+def _photo_statuses(c, aid):
+    return {c.get(p).status_code for p in (
+        f"/activities/{aid}/photos",
+        f"/photos/{aid}/p.jpg", f"/photos/{aid}/p.jpg/download",
+        f"/user-uploads/{aid}/u.jpg", f"/user-uploads/{aid}/u.jpg/download")}
+
+
+def test_photos_follow_the_sharing_setting(client, make_user, test_db, photo_activity):
+    owner, aid = photo_activity
+    peer = make_user()
+    assert _photo_statuses(client, aid) == {401}
+    assert _photo_statuses(_client_for(owner), aid) == {200}
+    assert _photo_statuses(_client_for(peer), aid) == {403}
+    _set_sharing(test_db, owner, activities=1)
+    assert _photo_statuses(_client_for(peer), aid) == {200}
+    assert _photo_statuses(client, aid) == {401}        # sharing is for users, not the public
+
+
+def test_activity_share_page_unlocks_only_its_own_photos(client, add_activity, test_db,
+                                                         photo_activity):
+    owner, aid = photo_activity
+    other = add_activity(user_id=owner, name="Not shared")
+    owner_c = _client_for(owner)
+    token = owner_c.post(f"/activities/{aid}/publish").json()["token"]
+
+    assert client.get(f"/activities/share/{token}").status_code == 200
+    assert _photo_statuses(client, aid) == {200}
+    assert client.get(f"/activities/{other}/photos").status_code == 401
+
+    owner_c.delete(f"/activities/{aid}/publish")
+    assert _photo_statuses(client, aid) == {401}        # revoked link stops working
+
+
+@pytest.mark.parametrize("page", ("share", "blog"))
+def test_tour_pages_unlock_photos_inside_the_attempt(client, add_activity, photo_activity,
+                                                     page):
+    import json
+    owner, aid = photo_activity                         # 2023-11-14 UTC
+    outside = add_activity(user_id=owner, name="Later", creation_time_s=1_710_000_000)
+    c = _client_for(owner)
+    tid = c.post("/tours/from-activities", data={
+        "title": "T", "activity_ids": json.dumps([aid])}).json()["id"]
+    c.post(f"/tours/{tid}/attempts",
+           data={"start_date": "2023-11-14", "end_date": "2023-11-14"})
+    token = c.post(f"/tours/{tid}/publish", json={}).json()["token"]
+
+    assert client.get(f"/tours/{page}/{token}").status_code == 200
+    assert _photo_statuses(client, aid) == {200}
+    assert client.get(f"/activities/{outside}/photos").status_code == 401
+
+
+# ── single-activity routes, segments and tours follow the sharing setting ─────
+
+ACTIVITY_READS = ("/activities/{aid}/json", "/activities/{aid}/export/gpx",
+                  "/api/activities/{aid}/ai-summary")
+
+
+@pytest.mark.parametrize("path", ACTIVITY_READS)
+def test_activity_reads_follow_the_sharing_setting(client, make_user, add_activity,
+                                                   test_db, monkeypatch, path):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")   # ai-summary checks for one
+    owner, peer = make_user(), make_user()
+    aid = add_activity(user_id=owner, name="Private", points=TRACK)
+    test_db._con.execute("CREATE TABLE IF NOT EXISTS activity_ai_summaries "
+                         "(activity_id INTEGER PRIMARY KEY, summary TEXT)")
+    test_db._con.execute("INSERT INTO activity_ai_summaries VALUES (?, 'Summary')", (aid,))
+    test_db._con.commit()
+    url = path.format(aid=aid)
+    assert client.get(url).status_code == 401
+    assert _client_for(peer).get(url).status_code == 403
+    _set_sharing(test_db, owner, activities=1)
+    assert _client_for(peer).get(url).status_code == 200
+    assert _client_for(owner).get(url).status_code == 200
+
+
+def test_batch_gpx_export_leaves_out_unshared_activities(client, make_user, add_activity,
+                                                         test_db):
+    import io, zipfile
+    owner, peer = make_user(), make_user()
+    mine = add_activity(user_id=peer, name="Mine", points=TRACK)
+    theirs = add_activity(user_id=owner, name="Theirs", points=TRACK)
+    r = _client_for(peer).post("/export/gpx/batch", json={"ids": [mine, theirs]})
+    assert zipfile.ZipFile(io.BytesIO(r.content)).namelist() == ["Mine.gpx"]
+
+
+def test_save_as_route_needs_read_access(client, make_user, add_activity, test_db):
+    owner, peer = make_user(), make_user()
+    aid = add_activity(user_id=owner, name="Private", points=TRACK)
+    url = f"/api/activities/{aid}/save-as-route"
+    assert _client_for(peer).post(url, json={"name": "x"}).status_code == 403
+    _set_sharing(test_db, owner, activities=1)
+    assert _client_for(peer).post(url, json={"name": "x"}).status_code == 200
+
+
+@pytest.mark.parametrize("path", ("update", "suggest-title"))
+def test_owner_only_activity_writes(client, make_user, add_activity, test_db, path):
+    """Sharing grants reads, never edits."""
+    owner, peer = make_user(), make_user()
+    _set_sharing(test_db, owner, activities=1)
+    aid = add_activity(user_id=owner, name="Shared", points=TRACK)
+    r = _client_for(peer).post(f"/api/activities/{aid}/{path}", json={"name": "Hacked"})
+    assert r.status_code == 403
+    assert test_db.get_activity(aid)["name"] == "Shared"
+
+
+def test_segment_compare_reference_needs_read_access(client, make_user, add_activity,
+                                                     test_db):
+    owner, peer = make_user(), make_user()
+    aid = add_activity(user_id=owner, name="Private", points=TRACK)
+    body = {"activity_id": aid, "start_idx": 0, "end_idx": 2}
+    assert client.post("/api/segment/compare", json=body).status_code == 401
+    assert _client_for(peer).post("/api/segment/compare", json=body).status_code == 403
+
+
+def test_best_efforts_needs_segment_and_activity_access(client, make_user, add_activity,
+                                                        test_db):
+    owner, peer = make_user(), make_user()
+    aid = add_activity(user_id=owner, name="Private", points=TRACK)
+    seg = _client_for(owner).post("/api/segments", json={
+        "name": "S", "activity_id": aid, "start_idx": 0, "end_idx": 2}).json()["id"]
+    url = f"/api/segments/{seg}/best-efforts?activity_id={aid}"
+    assert _client_for(peer).get(url).status_code == 403
+    assert _client_for(owner).get(url).status_code == 200
+
+
+def _private_tour(owner_client, aid):
+    import json
+    return owner_client.post("/tours/from-activities", data={
+        "title": "Private", "shared": "0", "activity_ids": json.dumps([aid])}).json()["id"]
+
+
+def test_private_tour_details_stay_with_their_creator(client, make_user, add_activity,
+                                                      test_db, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    owner, peer = make_user(), make_user()
+    aid = add_activity(user_id=owner, name="Stage", points=TRACK)
+    owner_c, peer_c = _client_for(owner), _client_for(peer)
+    tid = _private_tour(owner_c, aid)
+    sid = owner_c.get(f"/tours/{tid}").json()["stages"][0]["id"]
+    test_db._con.execute("UPDATE tours SET ai_summary='Cached' WHERE id=?", (tid,))
+    test_db._con.commit()
+
+    for path in (f"/tours/{tid}/points", f"/tours/{tid}/activity-points",
+                 f"/tours/{tid}/ai-summary", f"/tours/{tid}/stages/{sid}/locations",
+                 f"/tours/{tid}/stages/{sid}/forecast",
+                 f"/tours/{tid}/stages/{sid}/ai-summary",
+                 f"/tours/{tid}/stages/{sid}/ai-advice?readonly=true"):
+        assert peer_c.get(path).status_code == 404, path
+    r = peer_c.post(f"/tours/{tid}/stages/{sid}/route-forecast", json={})
+    assert r.status_code == 404
+    assert owner_c.get(f"/tours/{tid}/points").status_code == 200
+
+
+def test_another_riders_tour_results_need_their_sharing(client, make_user, add_activity,
+                                                        test_db):
+    import json
+    owner, rider, viewer = make_user(), make_user(), make_user()
+    aid = add_activity(user_id=owner, name="Stage", points=TRACK)
+    owner_c = _client_for(owner)
+    tid = owner_c.post("/tours/from-activities", data={
+        "title": "Public", "shared": "1", "activity_ids": json.dumps([aid])}).json()["id"]
+    viewer_c = _client_for(viewer)
+    for path in (f"/tours/{tid}?match_user_id={rider}",
+                 f"/tours/{tid}/activity-points?match_user_id={rider}"):
+        assert viewer_c.get(path).status_code == 403, path
+        _set_sharing(test_db, rider, activities=1)
+        assert viewer_c.get(path).status_code == 200, path
+        _set_sharing(test_db, rider, activities=0)
+
+
+def test_tour_share_link_does_not_open_other_activities(client, make_user, add_activity,
+                                                        test_db):
+    import json
+    owner = make_user()
+    inside = add_activity(user_id=owner, name="Stage", points=TRACK)       # 2023-11-14
+    outside = add_activity(user_id=owner, name="Diary", creation_time_s=1_710_000_000)
+    c = _client_for(owner)
+    tid = c.post("/tours/from-activities", data={
+        "title": "T", "activity_ids": json.dumps([inside])}).json()["id"]
+    c.post(f"/tours/{tid}/attempts",
+           data={"start_date": "2023-11-14", "end_date": "2023-11-14"})
+    token = c.post(f"/tours/{tid}/publish", json={}).json()["token"]
+    test_db._con.execute("CREATE TABLE IF NOT EXISTS activity_ai_summaries "
+                         "(activity_id INTEGER PRIMARY KEY, summary TEXT)")
+    test_db._con.commit()
+
+    assert client.get(f"/tours/share/{token}/activities/{inside}").status_code == 200
+    assert client.get(f"/tours/share/{token}/activities/{outside}").status_code == 404
+    assert client.post(f"/tours/share/{token}/activities/{outside}/sync").status_code == 404

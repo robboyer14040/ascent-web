@@ -58,9 +58,12 @@ def test_segment_compare_explicit_candidates_are_trusted(authed_client, add_acti
 
 def test_segment_compare_spans_selected_users(authed_client, add_activity, make_user):
     # view_user_ids mirrors the user picker: another user's activity on the same
-    # segment counts only while that user is selected.
+    # segment counts only while that user is selected and shares their activities.
     uid   = authed_client.user_id
     other = make_user(username="Other")
+    from app.main import get_db
+    get_db()._con.execute("UPDATE users SET share_activities=1 WHERE id=?", (other,))
+    get_db()._con.commit()
 
     ref_id   = add_activity(user_id=uid,   name="Ref",   points=_line(40.0000, -105.0))
     other_id = add_activity(user_id=other, name="Other", points=_line(40.0002, -105.0))
@@ -88,3 +91,20 @@ def test_segment_compare_missing_reference_points_404(authed_client, add_activit
         "activity_id": empty_id, "start_idx": 0, "end_idx": 9,
     })
     assert r.status_code == 404
+
+
+def test_segment_compare_skips_users_who_do_not_share(authed_client, add_activity,
+                                                      make_user):
+    # Selecting a user, or naming their activity, is not enough: their Settings
+    # must share activities, or their rides are never candidates.
+    uid   = authed_client.user_id
+    other = make_user(username="Private")
+    ref_id   = add_activity(user_id=uid,   name="Ref",     points=_line(40.0000, -105.0))
+    other_id = add_activity(user_id=other, name="Private", points=_line(40.0002, -105.0))
+    body = {"activity_id": ref_id, "start_idx": 0, "end_idx": 9}
+
+    for extra in ({"view_user_ids": [uid, other]}, {"include_friends": True},
+                  {"candidate_ids": [other_id]}):
+        r = authed_client.post("/api/segment/compare", json={**body, **extra})
+        matches = r.json().get("matches", []) if r.status_code == 200 else []
+        assert other_id not in [m["activity_id"] for m in matches], extra

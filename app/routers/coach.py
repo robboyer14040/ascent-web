@@ -1459,7 +1459,7 @@ async def compare_analysis(req: CompareAnalysisRequest, request: Request):
     Generate a one-shot AI analysis of a segment comparison.
     Does not persist to the coaching conversation.
     """
-    from app.auth import require_user
+    from app.auth import require_activity_access, require_user
     uid = require_user(request)
 
     db = db_getter()
@@ -1479,7 +1479,7 @@ async def compare_analysis(req: CompareAnalysisRequest, request: Request):
     # Fetch activity details for each id
     activities = []
     for aid in req.activity_ids:
-        act = db.get_activity(int(aid))
+        _uid, act = require_activity_access(request, db, int(aid))
         if act:
             elapsed = req.elapsed_times.get(str(aid))
             activities.append({

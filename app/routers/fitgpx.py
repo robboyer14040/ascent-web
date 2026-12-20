@@ -15,7 +15,7 @@ import zipfile
 from fastapi import APIRouter, Body, File, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
-from app.auth import get_session_user_id, require_user
+from app.auth import get_session_user_id, require_activity_access, require_user
 
 router    = APIRouter()
 db_getter: Callable = None
@@ -280,12 +280,8 @@ def _gpx_chunks(act: dict, pts: list):
 
 @router.get("/activities/{activity_id}/export/gpx")
 async def export_gpx(activity_id: int, request: Request):
-    uid = require_user(request)
-
     db  = db_getter()
-    act = db.get_activity(activity_id)
-    if not act:
-        raise HTTPException(404, "Activity not found")
+    _uid, act = require_activity_access(request, db, activity_id)
 
     pts  = db.get_track_points(activity_id)
     safe = "".join(c if c.isalnum() or c in "-_ " else "_" for c in (act.get("name") or "activity"))
@@ -320,8 +316,9 @@ async def export_gpx_batch(request: Request, body: dict = Body(...)):
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         seen_names: dict[str, int] = {}
         for activity_id in ids:
-            act = db.get_activity(int(activity_id))
-            if not act:
+            try:   # skip ids the caller may not read, as a bulk delete does
+                _uid, act = require_activity_access(request, db, int(activity_id))
+            except HTTPException:
                 continue
             pts  = db.get_track_points(int(activity_id))
             gpx  = b"".join(_gpx_chunks(act, pts))

@@ -1626,7 +1626,8 @@ def _shared_activity(client, test_db, add_activity):
     att = client.post(f"/tours/{tid}/attempts",
                       data={"start_date": "2026-07-01", "end_date": "2026-07-10"}).json()["id"]
     token = client.post(f"/tours/{tid}/publish", json={"attempt_id": att}).json()["token"]
-    act_id = add_activity(user_id=1, name="Stage 1", attrs=["name", "Stage 1"])
+    act_id = add_activity(user_id=1, name="Stage 1", attrs=["name", "Stage 1"],
+                          creation_time_s=1783252800)   # 2026-07-05, inside the attempt
     con = sqlite3.connect(test_db.path)
     try:
         con.execute("UPDATE activities SET strava_activity_id=424242 WHERE id=?", (act_id,))
@@ -1671,3 +1672,72 @@ def test_share_activity_asks_strava_once_when_there_is_no_description(
     for _ in range(3):
         assert authed_client.get(f"/tours/share/{token}/activities/{act_id}").json()["notes"] == ""
     assert len(calls) == 1
+
+
+# ── Define As Tour: altitude units ─────────────────────────────────────────────
+# points.orig_altitude_cm holds FEET. A stage built from an activity must get the
+# same climb and elevation as one uploaded as GPX of the same track.
+
+_CLIMB_TRACK = [(45.0 + i * 0.0005, 6.0, 1000.0 + 20 * i) for i in range(60)]   # +1180 ft
+
+
+def _stage_from(client, aid):
+    tid = client.post("/tours/from-activities", data={
+        "title": "Climb", "activity_ids": json.dumps([aid])}).json()["id"]
+    return tid, client.get(f"/tours/{tid}").json()["stages"][0]
+
+
+def test_stage_from_activity_reads_altitude_as_feet(authed_client, add_activity, test_db):
+    c = authed_client
+    aid = add_activity(user_id=c.user_id, name="Climb", points=_CLIMB_TRACK)
+    _tid, stage = _stage_from(c, aid)
+
+    expected = tours._compute_route_stats([(a, b, ft * 0.3048) for a, b, ft in _CLIMB_TRACK])
+    assert stage["climb_ft"] == pytest.approx(expected["climb_ft"])
+    assert 1000 < stage["climb_ft"] < 1200
+    alts = [r[0] for r in test_db._con.execute(
+        "SELECT alt_ft FROM tour_stage_points WHERE stage_id=? ORDER BY seq", (stage["id"],))]
+    assert alts[0] == pytest.approx(1000.0) and alts[-1] == pytest.approx(2180.0)
+
+
+def _repair_script():
+    import importlib.util, pathlib
+    path = pathlib.Path(__file__).parents[1] / "scripts" / "repair_tour_stage_climb.py"
+    spec = importlib.util.spec_from_file_location("repair_tour_stage_climb", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_repair_script_fixes_only_stages_built_with_the_old_formula(authed_client,
+                                                                    add_activity, test_db):
+    c = authed_client
+    aid = add_activity(user_id=c.user_id, name="Climb", points=_CLIMB_TRACK)
+    tid, stage = _stage_from(c, aid)
+    good_climb = stage["climb_ft"]
+    # Recreate what the old code stored for this stage.
+    old = tours._compute_route_stats([(a, b, ft / 100.0) for a, b, ft in _CLIMB_TRACK])
+    _, other = _stage_from(c, aid)          # a correct stage on the same track: untouched
+    con = test_db._con
+    con.execute("UPDATE tour_stages SET climb_ft=?, name='Renamed' WHERE id=?",
+                (old["climb_ft"], stage["id"]))
+    con.execute("DELETE FROM tour_stage_points WHERE stage_id=?", (stage["id"],))
+    con.executemany("INSERT INTO tour_stage_points (stage_id, seq, lat, lon, alt_ft) "
+                    "VALUES (?,?,?,?,?)",
+                    [(stage["id"], i, a, b, alt) for i, (a, b, alt) in enumerate(old["points"])])
+    con.commit()
+
+    script, lines = _repair_script(), []
+    found = script.run(test_db.path, apply=False, out=lines.append)
+    assert [f[0] for f in found] == [stage["id"]]
+    assert con.execute("SELECT climb_ft FROM tour_stages WHERE id=?",
+                       (stage["id"],)).fetchone()[0] == pytest.approx(old["climb_ft"])
+
+    script.run(test_db.path, apply=True, out=lines.append)
+    fixed = c.get(f"/tours/{tid}").json()["stages"][0]
+    assert fixed["climb_ft"] == pytest.approx(good_climb)
+    assert fixed["name"] == "Renamed"
+    top = con.execute("SELECT MAX(alt_ft) FROM tour_stage_points WHERE stage_id=?",
+                      (stage["id"],)).fetchone()[0]
+    assert top == pytest.approx(2180.0)
+    assert script.run(test_db.path, apply=False, out=lines.append) == []   # idempotent

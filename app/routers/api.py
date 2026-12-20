@@ -135,6 +135,7 @@ async def save_activity_as_route(activity_id: int, request: Request):
     local_starred = bool(body.get("local_starred", False))
 
     db  = db_getter()
+    require_activity_access(request, db, activity_id)
     geo = db.get_track_points_geojson(activity_id)
     coords = (geo.get("geometry") or {}).get("coordinates") or []
     if not coords:
@@ -265,12 +266,8 @@ async def suggest_activity_title(activity_id: int, request: Request):
     from app.routers.coach import first_text
     import httpx
 
-    uid = require_user(request)
-
     db   = db_getter()
-    act  = db.get_activity(activity_id)
-    if not act:
-        raise HTTPException(404, "Activity not found")
+    uid, act = require_activity_access(request, db, activity_id, write=True)
 
     user    = db.get_user(uid)
     api_key = (user or {}).get("anthropic_api_key") or ""
@@ -416,12 +413,8 @@ async def activity_ai_summary(activity_id: int, request: Request, model: str = "
     from app.routers.coach import first_text
     import httpx, sqlite3, time as _time
 
-    uid = require_user(request)
-
     db  = db_getter()
-    act = db.get_activity(activity_id)
-    if not act:
-        raise HTTPException(404, "Activity not found")
+    uid, act = require_activity_access(request, db, activity_id)
 
     user    = db.get_user(uid)
     api_key = (user or {}).get("anthropic_api_key") or os.environ.get("ANTHROPIC_API_KEY", "")
@@ -641,24 +634,21 @@ async def fetch_points_from_strava(activity_id: int, request: Request):
     from app.strava_importer import build_points_rows, STRAVA_STREAM_KEYS
 
     db = db_getter()
-    act = db.get_activity(activity_id)
-    if not act:
-        raise HTTPException(404, "Activity not found")
+    uid, act = require_activity_access(request, db, activity_id)
 
     strava_id = act.get("strava_activity_id")
     if not strava_id:
         raise HTTPException(400, "Activity has no Strava ID — cannot fetch GPS points")
 
-    # Get fresh token (per-user if request available, else legacy file)
-    from app.routers.strava import load_tokens, tokens_are_fresh, refresh_tokens
-    uid    = get_session_user_id(request) if request else None
-    tokens = load_tokens(user_id=uid)
-    if not tokens.get("refresh_token"):
+    # Shared activities are read through the owner's Strava connection,
+    # falling back to the viewer's own.
+    from app.routers.strava import get_fresh_token
+    token = await get_fresh_token(user_id=act.get("user_id") or uid)
+    if not token:
+        token = await get_fresh_token(user_id=uid)
+    if not token:
         raise HTTPException(401, "Not connected to Strava")
-    if not tokens_are_fresh(tokens):
-        tokens = await refresh_tokens(tokens, user_id=uid)
 
-    token = tokens["access_token"]
     stream_types = STRAVA_STREAM_KEYS
 
     async with httpx.AsyncClient(timeout=60) as client:
@@ -708,7 +698,7 @@ async def fetch_points_from_strava(activity_id: int, request: Request):
 @router.post("/activities/{activity_id}/update")
 async def update_activity_local(activity_id: int, req: dict, request: Request):
     """Save local edits (name, description, sport_type, gear) as pending — pushed to Strava on next resync."""
-    uid = require_user(request)
+    uid, _act = require_activity_access(request, db_getter(), activity_id, write=True)
     name        = (req.get("name") or "").strip() or None
     description = req.get("description")   # empty string is valid (clears description)
     visibility  = req.get("visibility")
@@ -780,15 +770,12 @@ async def resync_activity(activity_id: int, request: Request):
     from app.routers.photos import resolve_photos
 
     db = db_getter()
-    act = db.get_activity(activity_id)
-    if not act:
-        raise HTTPException(404, "Activity not found")
+    uid, act = require_activity_access(request, db, activity_id)
 
     strava_id = act.get("strava_activity_id")
     if not strava_id:
         raise HTTPException(400, "Activity has no Strava ID")
 
-    uid       = get_session_user_id(request)
     owner_uid = act.get("user_id") or uid
 
     # Prefer the activity owner's Strava token; fall back to the viewer's
@@ -800,7 +787,7 @@ async def resync_activity(activity_id: int, request: Request):
         raise HTTPException(401, "Not connected to Strava")
 
     # Push any pending local edits to Strava before re-fetching (owner only)
-    if act.get("local_edited_at"):
+    if act.get("local_edited_at") and owner_uid == uid:
         await _push_activity_to_strava(
             strava_id=strava_id,
             token=token,
@@ -893,6 +880,7 @@ async def segment_compare(req: SegmentRequest, request: Request):
     import math, asyncio
 
     db = db_getter()
+    uid, _ref = require_activity_access(request, db, req.activity_id)
 
     # ── Reference segment ────────────────────────────────────────────────────
     ref_pts = db.get_track_points(req.activity_id)
@@ -1110,8 +1098,10 @@ async def segment_compare(req: SegmentRequest, request: Request):
     """)
     db._con.commit()
 
-    # Build user filter for candidate activities
-    uid = require_user(request)
+    # Candidates are limited to what the caller may read: their own and legacy
+    # unowned activities, plus those of users who share theirs.
+    readable = ("(user_id = ? OR user_id IS NULL OR user_id IN "
+                "(SELECT id FROM users WHERE share_activities = 1))")
 
     # Lookback cutoff from user profile (0 = unlimited)
     import time as _time
@@ -1137,12 +1127,15 @@ async def segment_compare(req: SegmentRequest, request: Request):
                    COALESCE(creation_time_override_s, creation_time_s) AS ts,
                    points_saved, points_count, strava_activity_id, user_id
             FROM activities
-            WHERE id IN ({placeholders})
+            WHERE id IN ({placeholders}) AND {readable}
             ORDER BY COALESCE(creation_time_override_s, creation_time_s) DESC
-        """, req.candidate_ids).fetchall()
+        """, list(req.candidate_ids) + [uid]).fetchall()
     else:
         # Viewed users = whoever is selected in the user picker (defaults to session user)
         view_ids = req.view_user_ids or ([uid] if uid is not None else [])
+        # Other users appear only if they share their activities.
+        view_ids = [v for v in view_ids if v == uid
+                    or (db.get_user(v) or {}).get("share_activities")] or [uid]
         view_ph  = ','.join('?' * len(view_ids))
 
         if req.include_friends and view_ids:
@@ -1632,20 +1625,21 @@ async def backfill_bboxes(request: Request):
     from pathlib import Path
     from app.strava_importer import _decode_polyline_bbox
 
+    uid3 = require_user(request)
     db = db_getter()
 
     no_bbox = db._con.execute("""
         SELECT id, strava_activity_id FROM activities
         WHERE map_min_lat IS NULL AND strava_activity_id IS NOT NULL
+          AND user_id = ?
         ORDER BY id ASC
-    """).fetchall()
+    """, (uid3,)).fetchall()
 
     if not no_bbox:
         return {"updated": 0, "remaining": 0, "message": "All activities already have bbox"}
 
     token_file = None  # not used
     from app.routers.strava import load_tokens as _lt3, tokens_are_fresh as _tf3, refresh_tokens as _rt3
-    uid3   = get_session_user_id(request)
     tokens = _lt3(user_id=uid3)
     if not tokens.get("refresh_token"):
         raise HTTPException(401, "Not connected to Strava")
@@ -1692,7 +1686,8 @@ async def backfill_bboxes(request: Request):
         db._con.commit()
 
     remaining = db._con.execute(
-        "SELECT COUNT(*) FROM activities WHERE map_min_lat IS NULL AND strava_activity_id IS NOT NULL"
+        "SELECT COUNT(*) FROM activities WHERE map_min_lat IS NULL AND strava_activity_id IS NOT NULL "
+        "AND user_id = ?", (uid3,)
     ).fetchone()[0]
 
     return {"updated": updated, "skipped": skipped, "remaining": remaining, "last_error": last_error}
@@ -2122,16 +2117,9 @@ async def segment_best_efforts(segment_id: int, request: Request,
                                activity_id: int = Query(...)):
     """Return PR holders per time window for a saved segment."""
     import json as json_mod, time as _time, datetime
-    uid = require_user(request)
-
     db = db_getter()
-    seg = db.get_segment(segment_id)
-    if not seg:
-        raise HTTPException(404, "Segment not found")
-
-    ref_act = db.get_activity(activity_id)
-    if not ref_act:
-        raise HTTPException(404, "Reference activity not found")
+    uid, seg = require_segment_access(request, db, segment_id)
+    _uid, ref_act = require_activity_access(request, db, activity_id)
     ref_group = _activity_type_group(ref_act.get("activity_type", ""))
     if ref_group is None:
         return {"efforts": [], "segment_name": seg["name"]}

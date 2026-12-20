@@ -25,7 +25,7 @@ from typing import Callable, Optional
 from fastapi import APIRouter, Body, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 
-from app.auth import get_session_user_id
+from app.auth import get_session_user_id, remember_share_token
 from app.routers.tours import (
     _ensure_tables,
     _completions_for_user,
@@ -250,7 +250,7 @@ async def tour_blog_page(token: str, request: Request):
     except Exception:
         use_metric = False
 
-    return templates.TemplateResponse("tour_blog.html", {
+    response = templates.TemplateResponse("tour_blog.html", {
         "request":      request,
         "token":        token,
         "tour_title":   title,
@@ -259,6 +259,7 @@ async def tour_blog_page(token: str, request: Request):
         "is_owner":     is_owner,
         "use_metric":   use_metric,
     })
+    return remember_share_token(request, response, token)
 
 
 # ── Consolidated content ──────────────────────────────────────────────────────

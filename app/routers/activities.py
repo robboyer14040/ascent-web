@@ -7,7 +7,8 @@ import secrets as _secrets
 from fastapi import APIRouter, Request, Query, HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from typing import Callable, Optional
-from app.auth import get_session_user_id, require_user
+from app.auth import (get_session_user_id, remember_share_token, require_activity_access,
+                      require_user)
 
 router = APIRouter()
 db_getter: Callable = None
@@ -148,13 +149,14 @@ async def activity_share_page(token: str, request: Request):
         use_metric = profile.get("use_metric", False)
     except Exception:
         use_metric = False
-    return templates.TemplateResponse("activity_share.html", {
+    response = templates.TemplateResponse("activity_share.html", {
         "request":       request,
         "token":         token,
         "activity_name": activity_name or "Activity",
         "display_name":  display_name or "Unknown",
         "use_metric":    use_metric,
     })
+    return remember_share_token(request, response, token)
 
 
 @router.get("/activities/share/{token}/data")
@@ -326,11 +328,7 @@ async def activity_share_sync(token: str):
 
 @router.get("/activities/{activity_id}/json")
 async def activity_json(activity_id: int, request: Request):
-    uid = require_user(request)
-    db  = db_getter()
-    act = db.get_activity(activity_id)
-    if not act:
-        return JSONResponse({"error": "Not found"}, status_code=404)
+    _uid, act = require_activity_access(request, db_getter(), activity_id)
     return act
 
 

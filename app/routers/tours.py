@@ -14,7 +14,7 @@ from typing import Callable, List, Optional
 from fastapi import APIRouter, Body, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
-from app.auth import get_session_user_id, require_user
+from app.auth import get_session_user_id, remember_share_token, require_user
 from app.routers.fitgpx import _haversine_m
 from app.db import build_activity, parse_attrs
 
@@ -48,6 +48,7 @@ def _gate() -> asyncio.Semaphore:
 
 M_TO_MI    = 0.000621371
 M_TO_FT    = 3.28084
+FT_TO_M    = 0.3048
 _EXP_ALPHA = 0.18
 
 
@@ -1349,7 +1350,7 @@ def _activity_to_stage(con, uid: int, activity_id: int) -> dict:
         f"ORDER BY wall_clock_delta_s ASC, active_time_delta_s ASC",
         (activity_id,),
     ).fetchall()
-    raw = [(r[0], r[1], (r[2] or 0) / 100.0) for r in rows]  # orig_altitude_cm → m
+    raw = [(r[0], r[1], (r[2] or 0) * FT_TO_M) for r in rows]  # orig_altitude_cm holds feet
 
     if len(raw) >= 2:
         return {"name": name, **_compute_route_stats(raw)}
@@ -1555,7 +1556,7 @@ async def get_tour(tour_id: int, request: Request,
             "completion":   None,
         } for sr in stage_rows]
 
-        match_uid = match_user_id if match_user_id is not None else uid
+        match_uid = _viewable_rider(con, uid, match_user_id)
         completions, attempts, sel_attempt_id = _completions_for_user(
             con, tour_id, match_uid, stages, attempt_id,
         )
@@ -1578,8 +1579,7 @@ async def get_tour_points(tour_id: int, request: Request):
     con = sqlite3.connect(db_getter().path, timeout=10)
     try:
         _ensure_tables(con)
-        if not con.execute("SELECT id FROM tours WHERE id=?", (tour_id,)).fetchone():
-            raise HTTPException(404, "Tour not found")
+        _tour_visible_or_404(con, tour_id, uid)
 
         rows = con.execute(
             "SELECT ts.id, tp.lat, tp.lon, tp.alt_ft "
@@ -1648,13 +1648,12 @@ async def get_tour_activity_points(
 ):
     """GPS points from matched actual activities for completed stages, keyed by stage_id."""
     uid = require_user(request)
-    actual_uid = match_user_id if match_user_id is not None else uid
 
     con = sqlite3.connect(db_getter().path, timeout=15)
     try:
         _ensure_tables(con)
-        if not con.execute("SELECT 1 FROM tours WHERE id=?", (tour_id,)).fetchone():
-            raise HTTPException(404, "Tour not found")
+        _tour_visible_or_404(con, tour_id, uid)
+        actual_uid = _viewable_rider(con, uid, match_user_id)
 
         stage_rows = con.execute(
             "SELECT id, stage_num, name, distance_mi, climb_ft, start_lat, start_lon "
@@ -1704,6 +1703,28 @@ async def delete_tour(tour_id: int, request: Request):
         return JSONResponse({"ok": True})
     finally:
         con.close()
+
+
+def _tour_view_rider(tour_id: int, uid: int, target: Optional[int]) -> int:
+    """Check the caller may see the tour, and return the rider to show."""
+    con = sqlite3.connect(db_getter().path, timeout=10)
+    try:
+        _ensure_tables(con)
+        _tour_visible_or_404(con, tour_id, uid)
+        return _viewable_rider(con, uid, target)
+    finally:
+        con.close()
+
+
+def _viewable_rider(con, uid: int, target: Optional[int]) -> int:
+    """The rider whose results a tour view shows: the caller, or another user
+    who shares their activities (Settings). Anyone else is refused."""
+    if target is None or target == uid:
+        return uid
+    row = con.execute("SELECT share_activities FROM users WHERE id=?", (target,)).fetchone()
+    if not row or not row[0]:
+        raise HTTPException(403, "That rider does not share their activities")
+    return target
 
 
 def _tour_visible_or_404(con, tour_id: int, uid: int) -> tuple:
@@ -2021,6 +2042,7 @@ async def get_stage_locations(tour_id: int, stage_id: int, request: Request):
     con = sqlite3.connect(db_getter().path, timeout=10)
     try:
         _ensure_tables(con)
+        _tour_visible_or_404(con, tour_id, uid)
         if not con.execute(
             "SELECT 1 FROM tour_stages WHERE id=? AND tour_id=?", (stage_id, tour_id)
         ).fetchone():
@@ -2055,6 +2077,7 @@ async def get_stage_forecast(tour_id: int, stage_id: int, request: Request,
     con = sqlite3.connect(db_getter().path, timeout=10)
     try:
         _ensure_tables(con)
+        _tour_visible_or_404(con, tour_id, uid)
         stage_row = con.execute(
             "SELECT stage_num, start_lat, start_lon "
             "FROM tour_stages WHERE id=? AND tour_id=?",
@@ -2124,12 +2147,13 @@ async def get_stage_forecast(tour_id: int, stage_id: int, request: Request,
 async def stage_route_forecast(tour_id: int, stage_id: int, request: Request):
     """Weather-along-route forecast for a tour stage at a user-chosen start time.
     Reuses the shared route-forecast builder (same engine as /api/forecast)."""
-    require_user(request)
+    uid = require_user(request)
     body = await request.json()
 
     con = sqlite3.connect(db_getter().path, timeout=15)
     try:
         _ensure_tables(con)
+        _tour_visible_or_404(con, tour_id, uid)
         name, pts = _load_stage_route(con, tour_id, stage_id)
     finally:
         con.close()
@@ -2156,6 +2180,7 @@ async def get_tour_ai_summary(tour_id: int, request: Request, model: Optional[st
     con = sqlite3.connect(db.path, timeout=10)
     try:
         _ensure_tables(con)
+        _tour_visible_or_404(con, tour_id, uid)
         row = con.execute(
             "SELECT title, start_date, end_date, ai_summary FROM tours WHERE id=?", (tour_id,)
         ).fetchone()
@@ -2258,7 +2283,7 @@ async def get_stage_ai_advice(
     from app.routers.coach import MODELS, DEFAULT_MODEL, _resolve_model, first_text
     uid = require_user(request)
 
-    actual_uid = match_user_id if match_user_id is not None else uid
+    actual_uid = _tour_view_rider(tour_id, uid, match_user_id)
 
     # Readonly: return cache only, never generate
     if readonly:
@@ -2666,7 +2691,7 @@ async def get_stage_ai_summary(
     """Return an AI-generated summary of a tour stage in the context of the overall tour."""
     uid = require_user(request)
     # The tour page can view another rider's data; the summary follows suit.
-    actual_uid = match_user_id if match_user_id is not None else uid
+    actual_uid = _tour_view_rider(tour_id, uid, match_user_id)
     db = db_getter()
     api_key = (db.get_user(uid) or {}).get("anthropic_api_key") or ""
     if not api_key:
@@ -2681,6 +2706,13 @@ async def get_stage_ai_summary(
 
     _start_summary_job(db, tour_id, stage_id, actual_uid, attempt_id, api_key, model, force)
     return JSONResponse({"pending": True}, status_code=202)
+
+
+def _share_covers_activity(token: str, activity_id: int):
+    """A tour share link exposes only activities inside its attempt window."""
+    from app.routers.photos import _shared_by_link
+    if not _shared_by_link(activity_id, [token]):
+        raise HTTPException(404, "Activity not found")
 
 
 def _resolve_share_token(con, token: str):
@@ -2785,7 +2817,7 @@ async def tour_share_page(token: str, request: Request):
         use_metric = owner_profile.get("use_metric", False)
     except Exception:
         use_metric = False
-    return templates.TemplateResponse("tour_share.html", {
+    response = templates.TemplateResponse("tour_share.html", {
         "request":      request,
         "token":        token,
         "tour_title":   title,
@@ -2794,6 +2826,7 @@ async def tour_share_page(token: str, request: Request):
         "use_metric":   use_metric,
         "wx_tile_url":  _wx_tile_url(),
     })
+    return remember_share_token(request, response, token)
 
 
 @router.get("/tours/share/{token}/data")
@@ -3156,6 +3189,7 @@ async def tour_share_activity(token: str, activity_id: int):
         if not act_row:
             raise HTTPException(404, "Activity not found")
 
+        _share_covers_activity(token, activity_id)
         act = build_activity(act_row)
         # First view of a bulk-synced activity has no description — pull it from
         # Strava once and store it, so the stage detail can show it.
@@ -3225,6 +3259,7 @@ async def tour_share_activity_sync(token: str, activity_id: int):
         raise HTTPException(404, "Activity not found")
     if act.get("user_id") != share_uid:
         raise HTTPException(403, "Activity not accessible")
+    _share_covers_activity(token, activity_id)
 
     strava_id = act.get("strava_activity_id")
     if not strava_id:
