@@ -124,7 +124,7 @@ select.filter-sel{background:var(--surface2);border:1px solid var(--border2);col
   {% endif %}
 
   <!-- All-time stats -->
-  <h2 class="grid-title">Overall Totals</h2>
+  <h2 class="grid-title">Overall Totals{% if stats.get("first_activity_date") %} (since {{ stats["first_activity_date"].strftime("%b %-d, %Y") }}){% endif %}</h2>
   <div class="stat-grid">
     <div class="card"><div class="card-label">Activities</div><div class="card-val">{{ stats.get("total_activities",0)|int }}</div></div>
     <div class="card" id="stat-distance" data-mi="{{ stats.get('total_distance_mi',0) }}" data-km="{{ stats.get('total_distance_km',0) }}"><div class="card-label">Distance</div><div class="card-val">{{ stats.get("total_distance_mi",0) }}</div><div class="card-sub">{{ stats.get("total_distance_km",0) }} km</div></div>

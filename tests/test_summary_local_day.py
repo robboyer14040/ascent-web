@@ -111,3 +111,19 @@ def test_unknown_offset_falls_back_to_utc(test_db, make_user, add_activity):
 
     days = {d["day"]: d for d in test_db.get_daily_totals(uid, "2026-03-30")}
     assert days["2026-04-02"]["count"] == 1
+
+
+def test_overall_totals_start_on_the_earliest_local_day(test_db, make_user, add_activity):
+    """The Summary header's "since" date is the first activity's local day."""
+    uid, other = make_user(), make_user()
+    _add_local(test_db, add_activity, uid, 2019, 6, 1, 9, 0, PDT, name="Later")
+    _add_local(test_db, add_activity, uid, 2014, 3, 25, 18, 30, PDT, name="First")  # Mar 26 UTC
+    _add_local(test_db, add_activity, other, 2010, 1, 1, 9, 0, PDT, name="Not mine")
+    assert test_db.get_dashboard_stats(user_id=uid)["first_activity_date"] == dt.date(2014, 3, 25)
+
+
+def test_summary_header_shows_since_date(authed_client, test_db, add_activity):
+    uid = authed_client.user_id
+    assert "Overall Totals</h2>" in authed_client.get("/").text        # no activities yet
+    _add_local(test_db, add_activity, uid, 2014, 3, 25, 10, 0, PDT, name="First")
+    assert "Overall Totals (since Mar 25, 2014)</h2>" in authed_client.get("/").text

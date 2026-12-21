@@ -965,7 +965,19 @@ class AscentDB:
 
         total_climb = (row["total_climb_ft"] or 0) + (climb_row["c"] or 0)
 
+        # Earliest activity, on the athlete's local calendar day (as the charts bucket).
+        first_where = (where + " AND " if where else " WHERE ")
+        first_row = self._con.execute(
+            f"SELECT MIN(date({self._local_dt()})) AS d FROM activities "
+            f"{first_where}creation_time_s IS NOT NULL",
+            params
+        ).fetchone()
+        from datetime import date
+        first_date = (date.fromisoformat(first_row["d"])
+                      if first_row and first_row["d"] else None)
+
         return {
+            "first_activity_date": first_date,
             "total_activities":  row["total"] or 0,
             "total_distance_mi": round(row["total_dist"] or 0, 1),
             "total_distance_km": round((row["total_dist"] or 0) * 1.60934, 1),
