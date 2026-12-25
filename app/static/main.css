@@ -148,7 +148,7 @@ input,select{font:inherit}
 
 .act-row{
   display:grid;grid-template-columns:var(--cols);
-  padding:0 8px;border-bottom:1px solid rgba(255,255,255,.04);
+  padding:0 8px;border-bottom:1px solid var(--row-divider);
   cursor:pointer;align-items:center;   /* row height: list.css --list-row-h */
 }
 .act-row:hover{background:var(--row-hover)}

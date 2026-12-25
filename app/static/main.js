@@ -1498,7 +1498,7 @@ function buildColHead() {
     div.dataset.colId = col.id;
     div.style.justifyContent = col.align === 'right' ? 'flex-end' : '';
     div.draggable = true;
-    const unitSuffix = col.unitLabel ? ` <span style="font-size:9px;font-weight:400;opacity:.6;text-transform:none;letter-spacing:0">(${col.unitLabel()})</span>` : '';
+    const unitSuffix = col.unitLabel ? ` <span style="font-size:9px;font-weight:400;color:var(--muted);text-transform:none;letter-spacing:0">(${col.unitLabel()})</span>` : '';
     div.innerHTML = `<span style="overflow:hidden;min-width:0;flex:1">${col.label}${unitSuffix}${state.sortBy === col.sort ? ` <span class="sort-arr">${state.sortDir==='desc'?'↓':'↑'}</span>` : ''}</span>`;
 
     // Sort on click (not drag)

@@ -123,8 +123,8 @@ function buildActivityDetailHTML(a, opts) {
   const visIcon = {everyone:'🌍', followers_only:'👥', only_me:'🔒'};
   const effVis  = a.strava_visibility || a.effective_visibility;
   const stravaEditLink = isOwner && a.strava_activity_id
-    ? `<a href="https://www.strava.com/activities/${a.strava_activity_id}/edit" target="_blank" style="opacity:.5;color:inherit;text-decoration:underline;text-underline-offset:2px">(change on Strava)</a>`
-    : (a.strava_activity_id ? `<span style="opacity:.5">(change on Strava)</span>` : '');
+    ? `<a href="https://www.strava.com/activities/${a.strava_activity_id}/edit" target="_blank" style="color:var(--muted);text-decoration:underline;text-underline-offset:2px">(change on Strava)</a>`
+    : (a.strava_activity_id ? `<span style="color:var(--muted)">(change on Strava)</span>` : '');
 
   // ── Perceived effort + kudos/comments row ─────────────────────────────────────
   let rpeKudosHtml = '';

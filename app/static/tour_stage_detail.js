@@ -164,12 +164,12 @@ const TourStageDetail = {
     const altC = ft => U.metric ? Math.round(ft) + ' ft' : Math.round(ft * 0.3048) + ' m';
     const chips =
       `<div class="stat-chip" style="white-space:nowrap"><div class="sc-label">Stages</div><div class="sc-val">${done.length} / ${statStages.length}</div><div class="sc-sub">completed</div></div>` +
-      `<div class="stat-chip" style="white-space:nowrap"><div class="sc-label">Total Dist</div><div class="sc-val">${U.distS(totalDist)}</div><div class="sc-sub" style="font-size:10px;opacity:.65">${alt(totalDist)}</div><div class="sc-sub">${U.distS(doneDist)} done (${pctD}%)</div></div>` +
-      `<div class="stat-chip" style="white-space:nowrap"><div class="sc-label">Total Ascent</div><div class="sc-val">${U.climbS(totalClimb)}</div><div class="sc-sub" style="font-size:10px;opacity:.65">${altC(totalClimb)}</div><div class="sc-sub">${U.climbS(doneClimb)} done (${pctC}%)</div></div>` +
-      `<div class="stat-chip" style="white-space:nowrap"><div class="sc-label">Avg Dist</div><div class="sc-val">${U.distS(avgDist)}</div><div class="sc-sub" style="font-size:10px;opacity:.65">${alt(avgDist)}</div><div class="sc-sub">per stage</div></div>` +
-      `<div class="stat-chip" style="white-space:nowrap"><div class="sc-label">Avg Ascent</div><div class="sc-val">${U.climbS(avgClimb)}</div><div class="sc-sub" style="font-size:10px;opacity:.65">${altC(avgClimb)}</div><div class="sc-sub">per stage</div></div>` +
-      `<div class="stat-chip" style="white-space:nowrap"><div class="sc-label">Max Stage Dist</div><div class="sc-val">${U.distS(maxDist)}</div><div class="sc-sub" style="font-size:10px;opacity:.65">${alt(maxDist)}</div><div class="sc-sub">Stage ${stageDisplayNum(spanStages[maxDistIdx], stages)}</div></div>` +
-      `<div class="stat-chip" style="white-space:nowrap"><div class="sc-label">Max Ascent</div><div class="sc-val">${U.climbS(maxClimb)}</div><div class="sc-sub" style="font-size:10px;opacity:.65">${altC(maxClimb)}</div><div class="sc-sub">Stage ${stageDisplayNum(spanStages[maxClimbIdx], stages)}</div></div>`;
+      `<div class="stat-chip" style="white-space:nowrap"><div class="sc-label">Total Dist</div><div class="sc-val">${U.distS(totalDist)}</div><div class="sc-sub" style="font-size:10px">${alt(totalDist)}</div><div class="sc-sub">${U.distS(doneDist)} done (${pctD}%)</div></div>` +
+      `<div class="stat-chip" style="white-space:nowrap"><div class="sc-label">Total Ascent</div><div class="sc-val">${U.climbS(totalClimb)}</div><div class="sc-sub" style="font-size:10px">${altC(totalClimb)}</div><div class="sc-sub">${U.climbS(doneClimb)} done (${pctC}%)</div></div>` +
+      `<div class="stat-chip" style="white-space:nowrap"><div class="sc-label">Avg Dist</div><div class="sc-val">${U.distS(avgDist)}</div><div class="sc-sub" style="font-size:10px">${alt(avgDist)}</div><div class="sc-sub">per stage</div></div>` +
+      `<div class="stat-chip" style="white-space:nowrap"><div class="sc-label">Avg Ascent</div><div class="sc-val">${U.climbS(avgClimb)}</div><div class="sc-sub" style="font-size:10px">${altC(avgClimb)}</div><div class="sc-sub">per stage</div></div>` +
+      `<div class="stat-chip" style="white-space:nowrap"><div class="sc-label">Max Stage Dist</div><div class="sc-val">${U.distS(maxDist)}</div><div class="sc-sub" style="font-size:10px">${alt(maxDist)}</div><div class="sc-sub">Stage ${stageDisplayNum(spanStages[maxDistIdx], stages)}</div></div>` +
+      `<div class="stat-chip" style="white-space:nowrap"><div class="sc-label">Max Ascent</div><div class="sc-val">${U.climbS(maxClimb)}</div><div class="sc-sub" style="font-size:10px">${altC(maxClimb)}</div><div class="sc-sub">Stage ${stageDisplayNum(spanStages[maxClimbIdx], stages)}</div></div>`;
     let html = `<div class="stats-grid" style="grid-template-columns:repeat(7,1fr);margin-bottom:14px">${chips}</div>`;
     const first = spanStages[0], last = stages[stages.length - 1];
     const lastDone = done.length ? done[done.length - 1] : null;
@@ -344,7 +344,7 @@ const TourStageDetail = {
     const bigS = U.metric ? Math.round(bigFt) + ' ft' : Math.round(bigFt * 0.3048) + ' m';
     const bigAt = U.metric ? `at ${bigKm.toFixed(1)} km` : `at ${(bigKm * 0.621371).toFixed(1)} mi`;
     const chip4 = (label, val, altSub, bot) =>
-      `<div class="stat-chip" style="white-space:nowrap"><div class="sc-label">${label}</div><div class="sc-val">${val}</div><div class="sc-sub" style="font-size:10px;opacity:.65">${altSub}</div><div class="sc-sub">${bot}</div></div>`;
+      `<div class="stat-chip" style="white-space:nowrap"><div class="sc-label">${label}</div><div class="sc-val">${val}</div><div class="sc-sub" style="font-size:10px">${altSub}</div><div class="sc-sub">${bot}</div></div>`;
 
     let html = this.stageHeader(stage, stages);
     html += `<div class="section-label" style="margin-bottom:6px">Estimated Route</div>`;

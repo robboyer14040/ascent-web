@@ -193,7 +193,7 @@ const StageTable = (function () {
       if (col.titleCell) div.style.paddingLeft = '21px';
       div.dataset.colId = col.id;
       const sortArrow = isSorted ? ` <span class="sort-arr">${sortDir==='desc'?'↓':'↑'}</span>` : '';
-      const unitLine = col.unitLabel ? `<span style="font-size:8px;font-weight:400;opacity:.5;text-transform:none;letter-spacing:0;line-height:1">(${col.unitLabel()})</span>` : '';
+      const unitLine = col.unitLabel ? `<span style="font-size:8px;font-weight:400;color:var(--muted);text-transform:none;letter-spacing:0;line-height:1">(${col.unitLabel()})</span>` : '';
       div.innerHTML = `<span style="overflow:hidden;min-width:0;display:flex;flex-direction:column;gap:2px"><span style="line-height:1">${col.label}${sortArrow}</span>${unitLine}</span>`;
 
       if (col.sort) {

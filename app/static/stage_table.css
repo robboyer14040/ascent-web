@@ -30,7 +30,7 @@
 .stch-sep::before{content:'';width:4px;height:calc(100% - 10px);background:var(--border2);border-radius:2px;pointer-events:none;transition:background .12s}
 .stch-sep:hover::before,.stch-sep.resizing::before{background:var(--accent)}
 .sort-arr{color:var(--accent);font-size:10px}
-.stage-row{display:grid;grid-template-columns:var(--stage-cols);border-bottom:1px solid rgba(255,255,255,.04);cursor:pointer;align-items:center;min-width:var(--stage-min-w,0)}  /* row height: list.css --list-row-h */
+.stage-row{display:grid;grid-template-columns:var(--stage-cols);border-bottom:1px solid var(--row-divider);cursor:pointer;align-items:center;min-width:var(--stage-min-w,0)}  /* row height: list.css --list-row-h */
 .stage-row:hover{background:rgba(255,255,255,.04)}
 .stage-row.active{background:rgba(249,115,22,.1);border-left:3px solid var(--accent)}
 .st-cell{padding:0 4px;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
