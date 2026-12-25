@@ -600,6 +600,12 @@ select.edit-act-input{appearance:none;-webkit-appearance:none;cursor:pointer;pad
   white-space:normal;
 }
 .coach-msg.user .coach-bubble{background:var(--accent);color:#fff;border-bottom-right-radius:4px;}
+/* User bubble may reach left to 100px past where the coach's bubble starts
+   (28px avatar + 10px gap on each side → 38 + 100 + 38). A % max-width on the
+   bubble itself is relative to its shrink-to-fit column, so it wrapped short
+   words ("che|ck"); bound the column instead. */
+.coach-msg.user .coach-col{max-width:calc(100% - 176px);min-width:0}
+.coach-msg.user .coach-bubble{max-width:100%}
 
 /* ── Rendered Markdown inside coach replies ── */
 .coach-bubble p{margin:0 0 8px}
