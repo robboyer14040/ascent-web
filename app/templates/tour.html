@@ -518,12 +518,12 @@ html.mob-embedded body.mob-stage-view #stage-detail { padding-bottom:12px!import
 // ── Units ─────────────────────────────────────────────────────────────────────
 const U = makeUnits({{ ui_prefs.get('use_metric', false) | tojson }});
 function bothDist(mi) {
-  const a=(+mi).toFixed(1)+' mi', b=(mi*1.60934).toFixed(1)+' km';
+  const a=_fmtN(mi, 1)+' mi', b=_fmtN(mi*1.60934, 1)+' km';
   const [p,s]=U.metric?[b,a]:[a,b];
   return `<strong>${p}</strong><span class="sec">${s}</span>`;
 }
 function bothClimb(ft) {
-  const a=Math.round(ft)+' ft', b=Math.round(ft*0.3048)+' m';
+  const a=_fmtN(ft)+' ft', b=_fmtN(ft*0.3048)+' m';
   const [p,s]=U.metric?[b,a]:[a,b];
   return `<strong>${p}</strong><span class="sec">${s}</span>`;
 }

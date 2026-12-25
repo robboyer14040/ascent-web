@@ -160,8 +160,8 @@ const TourStageDetail = {
     const maxDistIdx  = spanStages.reduce((mi, x, i) => (x.distance_mi || 0) > (spanStages[mi].distance_mi || 0) ? i : mi, 0);
     const maxClimbIdx = spanStages.reduce((mi, x, i) => (x.climb_ft || 0) > (spanStages[mi].climb_ft || 0) ? i : mi, 0);
     const maxDist = spanStages[maxDistIdx]?.distance_mi || 0, maxClimb = spanStages[maxClimbIdx]?.climb_ft || 0;
-    const alt = (val, mi) => U.metric ? val.toFixed(1) + ' mi' : (val * 1.60934).toFixed(1) + ' km';
-    const altC = ft => U.metric ? Math.round(ft) + ' ft' : Math.round(ft * 0.3048) + ' m';
+    const alt = (val, mi) => U.metric ? _fmtN(val, 1) + ' mi' : _fmtN(val * 1.60934, 1) + ' km';
+    const altC = ft => U.metric ? _fmtN(ft) + ' ft' : _fmtN(ft * 0.3048) + ' m';
     const chips =
       `<div class="stat-chip" style="white-space:nowrap"><div class="sc-label">Stages</div><div class="sc-val">${done.length} / ${statStages.length}</div><div class="sc-sub">completed</div></div>` +
       `<div class="stat-chip" style="white-space:nowrap"><div class="sc-label">Total Dist</div><div class="sc-val">${U.distS(totalDist)}</div><div class="sc-sub" style="font-size:10px">${alt(totalDist)}</div><div class="sc-sub">${U.distS(doneDist)} done (${pctD}%)</div></div>` +
@@ -337,11 +337,11 @@ const TourStageDetail = {
     const { stage, stages, pts } = ctx;
     const distP = U.metric ? (+(stage.distance_mi * 1.60934).toFixed(1)) + ' km' : (+stage.distance_mi).toFixed(1) + ' mi';
     const distS = U.metric ? (+stage.distance_mi.toFixed(1)) + ' mi' : (+(stage.distance_mi * 1.60934).toFixed(1)) + ' km';
-    const climP = U.metric ? Math.round(stage.climb_ft * 0.3048) + ' m' : Math.round(stage.climb_ft) + ' ft';
-    const climS = U.metric ? Math.round(stage.climb_ft) + ' ft' : Math.round(stage.climb_ft * 0.3048) + ' m';
+    const climP = U.metric ? _fmtN(stage.climb_ft * 0.3048) + ' m' : _fmtN(stage.climb_ft) + ' ft';
+    const climS = U.metric ? _fmtN(stage.climb_ft) + ' ft' : _fmtN(stage.climb_ft * 0.3048) + ' m';
     const { gainFt: bigFt, startKm: bigKm } = biggestClimbInfo(pts);
-    const bigP = U.metric ? Math.round(bigFt * 0.3048) + ' m' : Math.round(bigFt) + ' ft';
-    const bigS = U.metric ? Math.round(bigFt) + ' ft' : Math.round(bigFt * 0.3048) + ' m';
+    const bigP = U.metric ? _fmtN(bigFt * 0.3048) + ' m' : _fmtN(bigFt) + ' ft';
+    const bigS = U.metric ? _fmtN(bigFt) + ' ft' : _fmtN(bigFt * 0.3048) + ' m';
     const bigAt = U.metric ? `at ${bigKm.toFixed(1)} km` : `at ${(bigKm * 0.621371).toFixed(1)} mi`;
     const chip4 = (label, val, altSub, bot) =>
       `<div class="stat-chip" style="white-space:nowrap"><div class="sc-label">${label}</div><div class="sc-val">${val}</div><div class="sc-sub" style="font-size:10px">${altSub}</div><div class="sc-sub">${bot}</div></div>`;
