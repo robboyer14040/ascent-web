@@ -29,7 +29,7 @@ async def route_builder_page(request: Request):
         ui_prefs = db_getter().get_ui_prefs(uid)
     except Exception:
         ui_prefs = {}
-    return templates.TemplateResponse("route_builder.html", {
+    return templates.TemplateResponse(request,"route_builder.html", {
         "request": request,
         "current_user": user,
         "has_stadia_key": bool(stadia_key),

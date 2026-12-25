@@ -2817,7 +2817,7 @@ async def tour_share_page(token: str, request: Request):
         use_metric = owner_profile.get("use_metric", False)
     except Exception:
         use_metric = False
-    response = templates.TemplateResponse("tour_share.html", {
+    response = templates.TemplateResponse(request,"tour_share.html", {
         "request":      request,
         "token":        token,
         "tour_title":   title,
@@ -3404,7 +3404,7 @@ def _sub_rate_ok(ip: str) -> bool:
 
 def _sub_result(request: Request, icon: str, message: str, sub: str = "",
                 back_url: str = ""):
-    return templates.TemplateResponse("tour_subscribe_result.html", {
+    return templates.TemplateResponse(request,"tour_subscribe_result.html", {
         "request":  request,
         "icon":     icon,
         "message":  message,
@@ -3689,7 +3689,7 @@ async def tour_page(request: Request):
         ui_prefs["use_metric"] = profile.get("use_metric", False)
     except Exception:
         ui_prefs = {"use_metric": False}
-    return templates.TemplateResponse("tour.html", {
+    return templates.TemplateResponse(request,"tour.html", {
         "request": request,
         "current_user_id": uid,
         "is_admin": is_admin,

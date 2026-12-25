@@ -104,7 +104,7 @@ async def settings_page(request: Request):
     except Exception:
         ui_prefs = {}
 
-    return templates.TemplateResponse("settings.html", {
+    return templates.TemplateResponse(request,"settings.html", {
         "request":         request,
         "current_user":    user,
         "db_path":         db_path,

@@ -250,7 +250,7 @@ async def tour_blog_page(token: str, request: Request):
     except Exception:
         use_metric = False
 
-    response = templates.TemplateResponse("tour_blog.html", {
+    response = templates.TemplateResponse(request,"tour_blog.html", {
         "request":      request,
         "token":        token,
         "tour_title":   title,

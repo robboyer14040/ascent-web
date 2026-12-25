@@ -139,7 +139,7 @@ def type_badge(t):
 
 templates.env.filters["fmt_date"]   = fmt_date
 templates.env.filters["type_badge"] = type_badge
-templates.env.globals["app_version"] = "v0.7.543"
+templates.env.globals["app_version"] = "v0.7.544"
 
 # ── wire routers ──────────────────────────────────────────────────────────────
 activities.db_getter = get_db
@@ -200,7 +200,7 @@ async def shell(request: Request):
         ui_prefs["use_metric"] = profile.get("use_metric", False)
     except Exception:
         ui_prefs = {}
-    return templates.TemplateResponse("shell.html", {
+    return templates.TemplateResponse(request,"shell.html", {
         "request":      request,
         "current_user": user,
         "ui_prefs":     ui_prefs,
@@ -243,7 +243,7 @@ async def dashboard(request: Request):
         stats = {}; years = []; activity_types = []; monthly = []; ui_prefs = {"use_metric": False}
         db_ok = False; db_error = str(e)
 
-    return templates.TemplateResponse("dashboard.html", {
+    return templates.TemplateResponse(request,"dashboard.html", {
         "request":          request,
         "current_user":     user,
         "stats":            stats,

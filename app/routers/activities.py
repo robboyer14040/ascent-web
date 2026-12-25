@@ -34,7 +34,7 @@ async def activities_spa(request: Request):
         f"https://tiles.stadiamaps.com/tiles/alidade_smooth_dark/{{z}}/{{x}}/{{y}}.png?api_key={stadia_key}"
         if stadia_key else "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
     )
-    resp = templates.TemplateResponse("main.html", {"request": request, "ui_prefs": ui_prefs, "tile_url": tile_url})
+    resp = templates.TemplateResponse(request,"main.html", {"request": request, "ui_prefs": ui_prefs, "tile_url": tile_url})
     resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
     resp.headers["Pragma"] = "no-cache"
     return resp
@@ -149,7 +149,7 @@ async def activity_share_page(token: str, request: Request):
         use_metric = profile.get("use_metric", False)
     except Exception:
         use_metric = False
-    response = templates.TemplateResponse("activity_share.html", {
+    response = templates.TemplateResponse(request,"activity_share.html", {
         "request":       request,
         "token":         token,
         "activity_name": activity_name or "Activity",
@@ -340,7 +340,7 @@ async def activity_detail(request: Request, activity_id: int):
     db       = db_getter()
     activity = db.get_activity(activity_id)
     if not activity:
-        return templates.TemplateResponse(
+        return templates.TemplateResponse(request,
             "error.html",
             {"request": request, "message": f"Activity {activity_id} not found"},
             status_code=404,

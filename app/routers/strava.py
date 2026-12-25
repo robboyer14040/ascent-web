@@ -134,7 +134,7 @@ async def strava_connect(request: Request):
         return RedirectResponse("/login?next=/strava/sync", status_code=303)
     client_id, _ = _get_strava_creds(uid)
     if not client_id:
-        return templates.TemplateResponse("error.html",
+        return templates.TemplateResponse(request,"error.html",
             {"request": request, "message": "Strava is not configured on this server. Set STRAVA_CLIENT_ID and STRAVA_CLIENT_SECRET environment variables."})
     url = (f"{STRAVA_AUTH_URL}?client_id={client_id}&response_type=code"
            f"&redirect_uri={_callback_uri(request)}&approval_prompt=force&scope={STRAVA_SCOPE}")
@@ -143,7 +143,7 @@ async def strava_connect(request: Request):
 @router.get("/callback", response_class=HTMLResponse)
 async def strava_callback(request: Request, code: str = Query(None), error: str = Query(None)):
     if error or not code:
-        return templates.TemplateResponse("error.html",
+        return templates.TemplateResponse(request,"error.html",
             {"request": request, "message": f"Strava auth failed: {error or 'no code'}"})
     uid = get_session_user_id(request)
     if uid is None:
@@ -158,7 +158,7 @@ async def strava_callback(request: Request, code: str = Query(None), error: str 
             "redirect_uri":  _callback_uri(request),
         })
     if resp.status_code != 200:
-        return templates.TemplateResponse("error.html",
+        return templates.TemplateResponse(request,"error.html",
             {"request": request, "message": f"Token exchange failed: {resp.text}"})
     data = resp.json()
     tokens = {"access_token": data["access_token"], "refresh_token": data["refresh_token"],
@@ -175,7 +175,7 @@ async def strava_callback(request: Request, code: str = Query(None), error: str 
                 db_getter()._con.commit()
             except Exception:
                 pass
-    return templates.TemplateResponse("strava_connected.html",
+    return templates.TemplateResponse(request,"strava_connected.html",
         {"request": request, "athlete": data.get("athlete", {})})
 
 @router.get("/disconnect")
@@ -230,7 +230,7 @@ async def strava_sync_page(request: Request):
         ui_prefs = db.get_ui_prefs(uid)
     except Exception:
         ui_prefs = {}
-    return templates.TemplateResponse("strava_sync.html", {
+    return templates.TemplateResponse(request,"strava_sync.html", {
         "request":       request,
         "authorized":    bool(tokens.get("refresh_token")),
         "athlete":       tokens.get("athlete", {}),
@@ -650,11 +650,11 @@ async def strava_reconcile_page(request: Request):
     db   = db_getter()
     user = db.get_user(uid)
     if not user or not user.get("is_admin"):
-        return templates.TemplateResponse("error.html", {
+        return templates.TemplateResponse(request,"error.html", {
             "request": request, "message": "Admin access required.",
         })
     from datetime import date
-    return templates.TemplateResponse("strava_reconcile.html", {
+    return templates.TemplateResponse(request,"strava_reconcile.html", {
         "request":      request,
         "current_user": user,
         "years":        db.get_years(user_id=uid) or [date.today().year],

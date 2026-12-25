@@ -48,7 +48,7 @@ def _login_retry_url(next_path: str) -> str:
 
 @router.get("/login", response_class=HTMLResponse)
 async def login_page(request: Request, next: str = Query("/"), error: str = Query(None)):
-    return templates.TemplateResponse("login.html", {
+    return templates.TemplateResponse(request,"login.html", {
         "request": request,
         "next":    _safe_next(next),
         "error":   error,
@@ -94,11 +94,11 @@ async def register_page(request: Request, token: str = Query(...), error: str = 
     db     = db_getter()
     invite = db.get_invite(token)
     if not invite or invite.get("used_at"):
-        return templates.TemplateResponse("error.html", {
+        return templates.TemplateResponse(request,"error.html", {
             "request": request,
             "message": "This invite link is invalid or has already been used.",
         })
-    return templates.TemplateResponse("register.html", {
+    return templates.TemplateResponse(request,"register.html", {
         "request": request,
         "token":   token,
         "email":   invite.get("email", ""),
@@ -155,7 +155,7 @@ RESET_TOKEN_MAX_AGE = 3600  # 1 hour in seconds
 
 @router.get("/forgot-password", response_class=HTMLResponse)
 async def forgot_password_page(request: Request, sent: str = Query(None)):
-    return templates.TemplateResponse("forgot_password.html", {
+    return templates.TemplateResponse(request,"forgot_password.html", {
         "request": request,
         "sent": sent,
     })
@@ -197,11 +197,11 @@ async def reset_password_page(request: Request, token: str = Query(...), error: 
     db  = db_getter()
     rec = db.get_password_reset_token(token)
     if not rec or rec.get("used_at") or (time.time() - rec["created_at"]) > RESET_TOKEN_MAX_AGE:
-        return templates.TemplateResponse("error.html", {
+        return templates.TemplateResponse(request,"error.html", {
             "request": request,
             "message": "This password reset link is invalid or has expired. Please request a new one.",
         })
-    return templates.TemplateResponse("reset_password.html", {
+    return templates.TemplateResponse(request,"reset_password.html", {
         "request": request,
         "token":   token,
         "error":   error,
@@ -225,7 +225,7 @@ async def reset_password_submit(
     db  = db_getter()
     rec = db.get_password_reset_token(token)
     if not rec or rec.get("used_at") or (time.time() - rec["created_at"]) > RESET_TOKEN_MAX_AGE:
-        return templates.TemplateResponse("error.html", {
+        return templates.TemplateResponse(request,"error.html", {
             "request": request,
             "message": "This password reset link is invalid or has expired. Please request a new one.",
         })
@@ -298,7 +298,7 @@ async def strava_auth_callback(
         return response
     else:
         # No account linked to this Strava athlete
-        return templates.TemplateResponse("error.html", {
+        return templates.TemplateResponse(request,"error.html", {
             "request": request,
             "message": (
                 f"No Ascent account is linked to your Strava profile "
@@ -332,7 +332,7 @@ async def admin_invites(request: Request):
     db   = db_getter()
     user = db.get_user(uid)
     if not user or not user.get("is_admin"):
-        return templates.TemplateResponse("error.html", {
+        return templates.TemplateResponse(request,"error.html", {
             "request": request,
             "message": "Admin access required.",
         })
@@ -359,7 +359,7 @@ async def admin_invites(request: Request):
         ui_prefs = db.get_ui_prefs(uid)
     except Exception:
         ui_prefs = {}
-    return templates.TemplateResponse("admin_invites.html", {
+    return templates.TemplateResponse(request,"admin_invites.html", {
         "request":                  request,
         "invites":                  invites,
         "users":                    users,
@@ -430,7 +430,7 @@ async def admin_create_invite(
         ui_prefs = db.get_ui_prefs(uid)
     except Exception:
         ui_prefs = {}
-    return templates.TemplateResponse("admin_invites.html", {
+    return templates.TemplateResponse(request,"admin_invites.html", {
         "request":        request,
         "invites":        db.list_invites(),
         "users":          db.list_users(),
