@@ -1064,6 +1064,19 @@ html.mob-embedded body { padding-bottom:0!important }
   #filter-bar #bulk-gpx-btn{order:15}
   #filter-bar .mob-filter-break{display:block!important;flex-basis:100%;height:0;order:19}
   #filter-bar .tb-search{order:20;flex:0 0 200px;width:200px}
+  /* Coach page: no top header here — fill the screen right of the 60px side nav */
+  #coach-overlay.page-mode{inset:0 0 0 60px!important}
+  /* Coach chrome compacted so the messages get most of the short screen */
+  #coach-header{padding:6px 12px;align-items:center}
+  #coach-goal-block{flex-direction:row;align-items:baseline;gap:8px}
+  #coach-goal-text{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-height:none;line-height:1.4;min-width:0}
+  #coach-goal-target-date{margin-top:0!important;white-space:nowrap;flex-shrink:0}
+  #coach-header-actions{flex-direction:row;align-items:center}
+  #coach-new-activity-banner{padding:3px 12px;font-size:11px}
+  #coach-toolbar{flex-wrap:nowrap;overflow-x:auto;padding:4px 12px}
+  #coach-toolbar>*{flex-shrink:0}
+  #coach-usage-toggle{padding:3px 12px}
+  #coach-input-bar{padding:6px 12px}
 }
 
 /* ── Compare panel on phones ─────────────────────────────────────────────── */
