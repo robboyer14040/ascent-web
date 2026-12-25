@@ -121,14 +121,14 @@ function buildStageElevChart(canvas, chartPts, opts) {
   const scales = {
     x: {
       type: 'linear', min: 0, max: totalX,
-      ticks: { color: '#64748b', font: { size: 9 }, maxTicksLimit: 8,
+      ticks: { color: getComputedStyle(document.documentElement).getPropertyValue('--muted').trim(), font: { size: 9 }, maxTicksLimit: 8,
                callback: v => `${(+v).toFixed(1)} ${xUnit}` },
       grid: { color: gridX },
     },
     y: {
       position: 'left', min: yFloor,
       afterBuildTicks(axis) { if (axis.ticks.length > 1) axis.ticks.pop(); },
-      ticks: { color: '#64748b', font: { size: 9 }, maxTicksLimit: 4,
+      ticks: { color: getComputedStyle(document.documentElement).getPropertyValue('--muted').trim(), font: { size: 9 }, maxTicksLimit: 4,
                callback: v => `${v} ${yUnit}` },
       grid: { color: gridY },
     },

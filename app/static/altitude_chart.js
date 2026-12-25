@@ -38,10 +38,10 @@ async function drawElevationFromSummary(act, version) {
       scales:{
         x:{
           type:'linear', display:true,
-          ticks:{color:'#64748b',font:{size:9},maxTicksLimit:8,callback:v=>`${v.toFixed(1)}${U.distUnit()}`},
+          ticks:{color:getComputedStyle(document.documentElement).getPropertyValue('--muted').trim(),font:{size:9},maxTicksLimit:8,callback:v=>`${v.toFixed(1)}${U.distUnit()}`},
           grid:{color:light?'rgba(0,0,0,.08)':'rgba(255,255,255,.04)'},
         },
-        y:{ticks:{color:'#64748b',font:{size:10},maxTicksLimit:4,callback:v=>`${U.alt(v)}${U.altUnit()}`},grid:{color:light?'rgba(0,0,0,.10)':'rgba(255,255,255,.06)'}},
+        y:{ticks:{color:getComputedStyle(document.documentElement).getPropertyValue('--muted').trim(),font:{size:10},maxTicksLimit:4,callback:v=>`${U.alt(v)}${U.altUnit()}`},grid:{color:light?'rgba(0,0,0,.10)':'rgba(255,255,255,.06)'}},
       }
     }
   });
@@ -413,7 +413,7 @@ async function drawElevation(data, version) {
     x: {
       type: 'linear', display: true, min: 0, max: totalX,
       ticks: {
-        color: '#64748b', font: { size: 9 }, maxTicksLimit: 10,
+        color: getComputedStyle(document.documentElement).getPropertyValue('--muted').trim(), font: { size: 9 }, maxTicksLimit: 10,
         callback: xAxisTime ? (v => fmtChartTime(v)) : (v => `${v.toFixed(1)}${xUnit}`),
       },
       grid: { color: light ? 'rgba(0,0,0,.08)' : 'rgba(255,255,255,.04)' },
@@ -421,7 +421,7 @@ async function drawElevation(data, version) {
     yElev: {
       position: 'left',
       ...clampAxis(elevMax),
-      ticks: { color: '#64748b', font: { size: 9 }, maxTicksLimit: 5, callback: v => `${U.alt(v)}${U.altUnit()}` },
+      ticks: { color: getComputedStyle(document.documentElement).getPropertyValue('--muted').trim(), font: { size: 9 }, maxTicksLimit: 5, callback: v => `${U.alt(v)}${U.altUnit()}` },
       grid: { color: light ? 'rgba(0,0,0,.10)' : 'rgba(255,255,255,.06)' },
     },
   };

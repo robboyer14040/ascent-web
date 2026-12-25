@@ -11,6 +11,7 @@
 <title>Tours — Ascent</title>
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<link rel="stylesheet" href="/static/theme.css?v={{ app_version }}">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link rel="stylesheet" href="/static/mob_nav.css?v={{ app_version }}">
 <link rel="stylesheet" href="/static/common.css?v={{ app_version }}">
@@ -26,9 +27,9 @@ html.mob-embedded #stage-list-wrap { bottom:0!important }
 html.mob-embedded body.mob-stage-view #stage-detail { padding-bottom:12px!important }
 
 /* ── Nav ── */
-.nav-version{font-size:10px;color:var(--muted);margin-left:4px;letter-spacing:.02em}
+.nav-version{font-size:10px;color:var(--nav-muted);margin-left:4px;letter-spacing:.02em}
 .nav-pages{display:flex;align-items:center;gap:2px;margin-left:14px}
-.nav-btn{padding:5px 10px;border-radius:6px;font-size:12px;font-weight:500;color:var(--muted);background:none;border:none;cursor:pointer;white-space:nowrap;display:flex;align-items:center;gap:4px;text-decoration:none;height:34px}
+.nav-btn{padding:5px 10px;border-radius:6px;font-size:12px;font-weight:500;color:var(--nav-muted);background:none;border:none;cursor:pointer;white-space:nowrap;display:flex;align-items:center;gap:4px;text-decoration:none;height:34px}
 .nav-btn:hover{color:var(--text);background:var(--nav-hover)}
 .nav-btn.nav-active{color:var(--text);font-weight:700}
 
@@ -1502,7 +1503,7 @@ function _drawGradesChart(pts) {
   // Y-axis
   const yUnit=U.metric?'m':'ft';
   const yConv=U.metric?ft=>Math.round(ft*0.3048):ft=>Math.round(ft);
-  ctx.fillStyle='#64748b'; ctx.font='9px -apple-system,sans-serif'; ctx.textAlign='right';
+  ctx.fillStyle=getComputedStyle(document.documentElement).getPropertyValue('--muted').trim(); ctx.font='9px -apple-system,sans-serif'; ctx.textAlign='right';
   for(let i=0;i<=4;i++){
     const a=yFloor+yRange*i/4, y=yS(a);
     ctx.fillText(yConv(a)+' '+yUnit,ml-5,y+3.5);
@@ -1513,7 +1514,7 @@ function _drawGradesChart(pts) {
   // X-axis
   const xUnit=U.metric?'km':'mi';
   const xConv=U.metric?mi=>(mi*1.60934).toFixed(1):mi=>mi.toFixed(1);
-  ctx.textAlign='center'; ctx.fillStyle='#64748b';
+  ctx.textAlign='center'; ctx.fillStyle=getComputedStyle(document.documentElement).getPropertyValue('--muted').trim();
   const nT=Math.min(8,Math.floor(cw/65));
   for(let i=0;i<=nT;i++){
     const d=totalD*i/nT;

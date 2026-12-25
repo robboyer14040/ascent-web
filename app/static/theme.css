@@ -1,0 +1,7 @@
+/* Secondary ("dim") text colour — the one place it is set for the whole app.
+   --muted       theme-aware secondary text (labels, units, sub-values, chart ticks)
+   --muted-dark  the dark-theme value, for pages that are always dark (login, status pages)
+   --nav-muted   inactive top-nav buttons, kept dimmer so the active page stands out */
+:root{--muted-dark:#c7c7cc;--muted-light:#6c6c70;--muted:var(--muted-dark);--nav-muted:#8e8e93}
+[data-theme="light"]{--muted:var(--muted-light);--nav-muted:var(--muted-light)}
+@media(prefers-color-scheme:light){:root:not([data-theme]){--muted:var(--muted-light);--nav-muted:var(--muted-light)}}

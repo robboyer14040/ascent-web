@@ -632,9 +632,9 @@ function initCompareProfileFromData(data) {
       plugins: { legend:{display:false}, tooltip:{enabled:false} },
       scales: {
         x: { type:'linear', min:0, max:totalX,
-             ticks:{color:'#64748b',font:{size:9},maxTicksLimit:8,callback:v=>`${v.toFixed(1)}${xUnit}`},
+             ticks:{color:getComputedStyle(document.documentElement).getPropertyValue('--muted').trim(),font:{size:9},maxTicksLimit:8,callback:v=>`${v.toFixed(1)}${xUnit}`},
              grid:{color:'rgba(255,255,255,.04)'} },
-        y: { ticks:{color:'#64748b',font:{size:9},maxTicksLimit:4,callback:v=>`${Math.round(v)}${yUnit}`},
+        y: { ticks:{color:getComputedStyle(document.documentElement).getPropertyValue('--muted').trim(),font:{size:9},maxTicksLimit:4,callback:v=>`${Math.round(v)}${yUnit}`},
              grid:{color:'rgba(255,255,255,.06)'} },
       },
       layout:{padding:{top:10,bottom:2,left:2,right:8}},
@@ -794,12 +794,12 @@ function initCompareProfile() {
       scales: {
         x: {
           type: 'linear', min: 0, max: totalDist,
-          ticks: { color: '#64748b', font: { size: 9 }, maxTicksLimit: 8,
+          ticks: { color: getComputedStyle(document.documentElement).getPropertyValue('--muted').trim(), font: { size: 9 }, maxTicksLimit: 8,
                    callback: v => `${v.toFixed(1)}${xUnit}` },
           grid: { color: 'rgba(255,255,255,.04)' },
         },
         y: {
-          ticks: { color: '#64748b', font: { size: 9 }, maxTicksLimit: 4,
+          ticks: { color: getComputedStyle(document.documentElement).getPropertyValue('--muted').trim(), font: { size: 9 }, maxTicksLimit: 4,
                    callback: v => `${Math.round(v)}${yUnit}` },
           grid: { color: 'rgba(255,255,255,.06)' },
         },

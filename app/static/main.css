@@ -2,7 +2,7 @@
 :root{
   --bg:#1c1c1e;--surface:#2c2c2e;--surface2:#3a3a3c;
   --border:#3a3a3c;--border2:#48484a;
-  --text:#f2f2f7;--muted:#8e8e93;--muted2:#636366;
+  --text:#f2f2f7;--muted2:#636366;
   --accent:#f97316;--accent-blue:#0a84ff;--accent-green:#30d158;
   --row-hover:rgba(255,255,255,.05);--row-sel:rgba(249,115,22,.18);
   --row-sel-border:rgba(249,115,22,.6);
@@ -15,7 +15,7 @@
 [data-theme="light"]{
   --bg:#f2f2f7;--surface:#ffffff;--surface2:#e5e5ea;
   --border:#d1d1d6;--border2:#c7c7cc;
-  --text:#1c1c1e;--muted:#6c6c70;--muted2:#8e8e93;
+  --text:#1c1c1e;--muted2:#8e8e93;
   --accent:#f97316;--accent-blue:#007aff;--accent-green:#34c759;
   --row-hover:rgba(0,0,0,.05);--row-sel:rgba(249,115,22,.13);
   --row-sel-border:rgba(249,115,22,.5);
@@ -28,7 +28,7 @@
   :root:not([data-theme]){
     --bg:#f2f2f7;--surface:#ffffff;--surface2:#e5e5ea;
     --border:#d1d1d6;--border2:#c7c7cc;
-    --text:#1c1c1e;--muted:#6c6c70;--muted2:#8e8e93;
+    --text:#1c1c1e;--muted2:#8e8e93;
     --accent:#f97316;--accent-blue:#007aff;--accent-green:#34c759;
     --row-hover:rgba(0,0,0,.05);--row-sel:rgba(249,115,22,.13);
     --row-sel-border:rgba(249,115,22,.5);
@@ -71,10 +71,10 @@ input,select{font:inherit}
 .tb-count{font-size:11px;color:var(--muted);padding:0 6px;white-space:nowrap}
 /* unified nav */
 .nav-brand-name{font-size:14px;font-weight:700;color:var(--accent)}
-.nav-version{font-size:10px;font-weight:400;color:var(--muted);letter-spacing:.02em}
+.nav-version{font-size:10px;font-weight:400;color:var(--nav-muted);letter-spacing:.02em}
 #toolbar .nav-version{margin-left:4px}
 .nav-pages{display:flex;align-items:center;gap:2px}
-.nav-btn{padding:5px 10px;border-radius:6px;font-size:12px;font-weight:500;color:var(--muted);background:none;border:none;cursor:pointer;white-space:nowrap;display:flex;align-items:center;gap:4px;text-decoration:none}
+.nav-btn{padding:5px 10px;border-radius:6px;font-size:12px;font-weight:500;color:var(--nav-muted);background:none;border:none;cursor:pointer;white-space:nowrap;display:flex;align-items:center;gap:4px;text-decoration:none}
 .nav-btn:hover{color:var(--text);background:var(--nav-hover)}
 .nav-btn.nav-active{color:var(--text);font-weight:700}
 

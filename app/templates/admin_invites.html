@@ -8,12 +8,13 @@
 <title>Admin — Ascent</title>
 <script>(function(){var t={{ ui_prefs.get('theme','') | tojson }};if(t)document.documentElement.dataset.theme=t;})();</script>
 <script>if(window.self!==window.top)document.documentElement.classList.add('mob-embedded')</script>
+<link rel="stylesheet" href="/static/theme.css?v={{ app_version }}">
 <link rel="stylesheet" href="/static/mob_nav.css?v={{ app_version }}">
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
-:root{--bg:#1c1c1e;--surface:#2c2c2e;--surface2:#3a3a3c;--border:#3a3a3c;--border2:#48484a;--text:#f2f2f7;--muted:#8e8e93;--muted2:#636366;--accent:#f97316;--nav-hover:rgba(255,255,255,.06)}
-[data-theme="light"]{--bg:#f2f2f7;--surface:#ffffff;--surface2:#e5e5ea;--border:#d1d1d6;--border2:#c7c7cc;--text:#1c1c1e;--muted:#6c6c70;--muted2:#8e8e93;--accent:#f97316;--nav-hover:rgba(0,0,0,.05)}
-@media(prefers-color-scheme:light){:root:not([data-theme]){--bg:#f2f2f7;--surface:#ffffff;--surface2:#e5e5ea;--border:#d1d1d6;--border2:#c7c7cc;--text:#1c1c1e;--muted:#6c6c70;--muted2:#8e8e93;--accent:#f97316;--nav-hover:rgba(0,0,0,.05)}}
+:root{--bg:#1c1c1e;--surface:#2c2c2e;--surface2:#3a3a3c;--border:#3a3a3c;--border2:#48484a;--text:#f2f2f7;--muted2:#636366;--accent:#f97316;--nav-hover:rgba(255,255,255,.06)}
+[data-theme="light"]{--bg:#f2f2f7;--surface:#ffffff;--surface2:#e5e5ea;--border:#d1d1d6;--border2:#c7c7cc;--text:#1c1c1e;--muted2:#8e8e93;--accent:#f97316;--nav-hover:rgba(0,0,0,.05)}
+@media(prefers-color-scheme:light){:root:not([data-theme]){--bg:#f2f2f7;--surface:#ffffff;--surface2:#e5e5ea;--border:#d1d1d6;--border2:#c7c7cc;--text:#1c1c1e;--muted2:#8e8e93;--accent:#f97316;--nav-hover:rgba(0,0,0,.05)}}
 body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",sans-serif;
   font-size:14px;background:var(--bg);color:var(--text);min-height:100vh}
 nav{display:flex;align-items:center;gap:1rem;padding:.65rem 1.25rem;

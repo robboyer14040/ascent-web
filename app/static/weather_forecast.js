@@ -377,7 +377,7 @@
 
     const samples = data.samples;
     const labels  = samples.map(s => _fmtTime(s.time_iso));
-    const GC = 'rgba(255,255,255,0.07)', FC = '#8e8e93';
+    const GC = 'rgba(255,255,255,0.07)', FC = getComputedStyle(document.documentElement).getPropertyValue('--muted').trim();
 
     function _baseOpts(yTitle) {
       return {

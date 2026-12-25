@@ -14,6 +14,7 @@
 <title>Ascent</title>
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<link rel="stylesheet" href="/static/theme.css?v={{ app_version }}">
 <link rel="stylesheet" href="/static/mob_nav.css?v={{ app_version }}">
 <script>(function(){var t={{ ui_prefs.get('theme','') | tojson }};if(t)document.documentElement.dataset.theme=t;})();</script>
 <style>
@@ -21,18 +22,18 @@
 html,body{height:100%;overflow:hidden;background:var(--bg)}
 :root{
   --bg:#1c1c1e;--surface:#2c2c2e;--surface2:#3a3a3c;
-  --border:#3a3a3c;--border2:#48484a;--text:#f5f5f7;--muted:#8e8e93;
+  --border:#3a3a3c;--border2:#48484a;--text:#f5f5f7;
   --muted2:#636366;--accent:#f97316;--accent-blue:#0a84ff;--color-scheme:dark
 }
 [data-theme=light]{
   --bg:#f5f5f7;--surface:#ffffff;--surface2:#f0f0f5;
-  --border:#e5e5ea;--border2:#d1d1d6;--text:#1c1c1e;--muted:#6c6c70;
+  --border:#e5e5ea;--border2:#d1d1d6;--text:#1c1c1e;
   --muted2:#8e8e93;--accent:#f97316;--accent-blue:#007aff;--color-scheme:light
 }
 @media(prefers-color-scheme:light){
   :root:not([data-theme]){
     --bg:#f5f5f7;--surface:#ffffff;--surface2:#f0f0f5;
-    --border:#e5e5ea;--border2:#d1d1d6;--text:#1c1c1e;--muted:#6c6c70;
+    --border:#e5e5ea;--border2:#d1d1d6;--text:#1c1c1e;
     --muted2:#8e8e93;--accent:#f97316;--accent-blue:#007aff;--color-scheme:light
   }
 }
