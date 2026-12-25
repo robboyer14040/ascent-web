@@ -110,7 +110,27 @@ def pytest_report_teststatus(report, config):
         if report.skipped:
             return "skipped", "", ""
         return "", "", ""
+    # Without --run-live, count skipped live tests under their own name so the
+    # final line reads "20 Live API tests are being skipped", not "20 skipped".
+    if report.skipped and "live" in report.keywords:
+        return _LIVE_SKIP, "s", "SKIPPED"
     return None
+
+
+_LIVE_SKIP = "Live API tests are being skipped"
+
+
+def pytest_terminal_summary(terminalreporter):
+    # Any other skips (missing jsc, WeasyPrint, ...) get one line per reason.
+    reasons = {}
+    for rep in terminalreporter.stats.get("skipped", []):
+        reason = rep.longrepr[2] if isinstance(rep.longrepr, tuple) else str(rep.longrepr)
+        reason = reason.removeprefix("Skipped: ")
+        reasons[reason] = reasons.get(reason, 0) + 1
+    if reasons:
+        terminalreporter.section("other skipped tests", sep="-", yellow=True)
+        for reason, n in sorted(reasons.items(), key=lambda kv: -kv[1]):
+            terminalreporter.write_line(f"{n} skipped: {reason}")
 
 
 @pytest.fixture
