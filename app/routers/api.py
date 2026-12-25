@@ -1,13 +1,13 @@
 """routers/api.py — JSON API endpoints consumed by the frontend JS."""
 
-import os, json
+import os, json, asyncio, sqlite3
 from datetime import datetime
 from app.auth import (get_session_user_id, require_user, require_activity_access,
                       require_segment_access)
 from app.geo import haversine_km, haversine_m
 from pathlib import Path
 from fastapi import APIRouter, Request, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from typing import Callable, Optional
 
 router = APIRouter()
@@ -23,6 +23,37 @@ def _types(types: Optional[str]) -> Optional[list]:
         return None
     vals = [t.strip() for t in types.split(",") if t.strip()]
     return vals or None
+
+
+async def _cancellable_read(request: Request, method: str, **kwargs):
+    """Run a slow DB read off the event loop, aborting it if the client leaves.
+
+    The dashboard's zone query can take many seconds; run inline it would block
+    every other request, so navigating off the Summary page would hang.
+    """
+    db = db_getter().reader()
+
+    def run():
+        try:
+            return getattr(db, method)(**kwargs)
+        finally:
+            db.close()
+
+    work = asyncio.ensure_future(asyncio.to_thread(run))
+    while True:
+        done, _ = await asyncio.wait({work}, timeout=0.5)
+        if done:
+            return work.result()
+        if await request.is_disconnected():
+            try:
+                db.interrupt()
+            except sqlite3.ProgrammingError:
+                pass                      # finished and closed in the meantime
+            try:
+                await work
+            except sqlite3.OperationalError:
+                pass                      # "interrupted"
+            return Response(status_code=499)   # nobody is listening
 
 
 @router.get("/stats/recent")
@@ -78,8 +109,9 @@ async def zone_stats(request: Request, year: Optional[int] = Query(None),
                      types: Optional[str] = Query(None),
                      start: Optional[str] = Query(None), end: Optional[str] = Query(None)):
     uid = require_user(request)
-    return db_getter().get_zone_time(user_id=uid, year=year, month=month, week_start=week_start,
-                                     activity_types=_types(types), start=start, end=end)
+    return await _cancellable_read(request, "get_zone_time",
+                                   user_id=uid, year=year, month=month, week_start=week_start,
+                                   activity_types=_types(types), start=start, end=end)
 
 @router.get("/stats/fingerprint")
 async def fingerprint_stats(request: Request, year: Optional[int] = Query(None),
@@ -90,9 +122,10 @@ async def fingerprint_stats(request: Request, year: Optional[int] = Query(None),
                              start: Optional[str] = Query(None),
                              end: Optional[str] = Query(None)):
     uid = require_user(request)
-    return db_getter().get_fingerprint_data(user_id=uid, year=year, month=month, week_start=week_start,
-                                            skip_zones=skip_zones, activity_types=_types(types),
-                                            start=start, end=end)
+    return await _cancellable_read(request, "get_fingerprint_data",
+                                   user_id=uid, year=year, month=month, week_start=week_start,
+                                   skip_zones=skip_zones, activity_types=_types(types),
+                                   start=start, end=end)
 
 @router.get("/stats/hre")
 async def hre_stats(request: Request, year: Optional[int] = Query(None),

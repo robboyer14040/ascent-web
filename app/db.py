@@ -51,6 +51,7 @@ Unit notes:
   attributes avgHeartRate etc → stored as float strings or numbers in JSON
 """
 
+import copy
 import sqlite3
 import json
 import math
@@ -366,6 +367,21 @@ class AscentDB:
 
     def close(self):
         self._con.close()
+
+    def reader(self) -> "AscentDB":
+        """This DB on a private connection, for one slow read.
+
+        Its queries neither wait behind nor hold up the shared connection, and
+        interrupt() can abort them without touching anyone else's. Close it after.
+        """
+        clone = copy.copy(self)
+        clone._con = sqlite3.connect(self.path, timeout=30, check_same_thread=False)
+        clone._con.row_factory = sqlite3.Row
+        return clone
+
+    def interrupt(self):
+        """Abort the query running on this connection (callable from any thread)."""
+        self._con.interrupt()
 
     # ── activity list ─────────────────────────────────────────────────────
 
