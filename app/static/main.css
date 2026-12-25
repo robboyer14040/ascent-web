@@ -970,6 +970,10 @@ select.edit-act-input{appearance:none;-webkit-appearance:none;cursor:pointer;pad
   #coach-close-btn,#zones-close-btn,#compare-close-btn{min-width:44px;min-height:44px}
   #coach-input-bar{padding:10px 12px}
   #coach-send-btn{height:44px!important}
+  /* Nav buttons: shared so the landscape side strip gets them too */
+  .mob-nav-btn{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:4px;font-size:9px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);background:none;border:none;cursor:pointer;text-decoration:none}
+  .mob-nav-btn svg{width:22px;height:22px}
+  .mob-nav-btn.active{color:var(--accent)}
 }
 
 /* ── Embedded in shell iframe: no chrome, #root fills iframe ── */
@@ -1004,9 +1008,6 @@ html.mob-embedded body { padding-bottom:0!important }
   body.mob-detail-active #mob-global-nav{display:none}
   body.mob-detail-active #mob-header-version{display:none}
   body.mob-detail-active #mob-user-btn{display:none!important}
-  .mob-nav-btn{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:4px;font-size:9px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);background:none;border:none;cursor:pointer;text-decoration:none}
-  .mob-nav-btn svg{width:22px;height:22px}
-  .mob-nav-btn.active{color:var(--accent)}
   body.mob-detail-active .strava-sync-btn{display:none!important}
   /* Detail screen: slides in from right */
   #mob-detail-screen{display:flex;flex-direction:column;position:fixed;top:calc(52px + env(safe-area-inset-top,0px));left:0;right:0;bottom:0;z-index:200;background:var(--bg);transform:translateX(100%);transition:transform .3s cubic-bezier(.4,0,.2,1);overflow:hidden}
@@ -1033,7 +1034,7 @@ html.mob-embedded body { padding-bottom:0!important }
 
 /* ── LANDSCAPE PHONE (height ≤500px) ─────────────────────────────────────── */
 @media(max-height:500px) and (orientation:landscape){
-  #root{position:fixed!important;top:0!important;right:0!important;bottom:0!important;left:60px!important;height:100%!important;display:flex!important;flex-direction:row!important;overflow:hidden}
+  #root{position:fixed!important;top:0!important;right:0!important;bottom:0!important;left:calc(60px + env(safe-area-inset-left,0px))!important;height:100%!important;display:flex!important;flex-direction:row!important;overflow:hidden}
   /* Left: sidebar + resize handle */
   #top-row{display:flex!important;flex-direction:row!important;flex:none!important;height:100%;overflow:hidden}
   #sidebar{width:260px;min-width:160px;max-width:55vw;height:100%;border-right:1px solid var(--border)}
@@ -1042,7 +1043,7 @@ html.mob-embedded body { padding-bottom:0!important }
   #mob-detail-screen{position:static!important;transform:none!important;transition:none!important;flex:1!important;display:flex!important;flex-direction:column!important;min-width:0;height:100%}
   /* Portrait header hidden; global nav becomes vertical side strip */
   #mob-header{display:none!important}
-  #mob-global-nav{display:flex!important;flex-direction:column!important;position:fixed!important;left:0!important;top:0!important;bottom:0!important;right:auto!important;width:60px!important;height:100%!important;border-right:1px solid var(--border);border-top:none!important;padding-bottom:env(safe-area-inset-bottom,0px)!important;z-index:300!important}
+  #mob-global-nav{display:flex!important;flex-direction:column!important;position:fixed!important;left:0!important;top:0!important;bottom:0!important;right:auto!important;width:calc(60px + env(safe-area-inset-left,0px))!important;height:100%!important;border-right:1px solid var(--border);border-top:none!important;padding-bottom:env(safe-area-inset-bottom,0px)!important;padding-left:env(safe-area-inset-left,0px)!important;z-index:300!important}
   #mob-global-nav .mob-nav-btn span{display:none}
   /* Compact tab bar for landscape */
   #mob-detail-tabbar{height:40px!important;padding-bottom:env(safe-area-inset-bottom)}
@@ -1065,7 +1066,7 @@ html.mob-embedded body { padding-bottom:0!important }
   #filter-bar .mob-filter-break{display:block!important;flex-basis:100%;height:0;order:19}
   #filter-bar .tb-search{order:20;flex:0 0 200px;width:200px}
   /* Coach page: no top header here — fill the screen right of the 60px side nav */
-  #coach-overlay.page-mode{inset:0 0 0 60px!important}
+  #coach-overlay.page-mode{inset:0 env(safe-area-inset-right,0px) 0 calc(60px + env(safe-area-inset-left,0px))!important}
   /* Coach chrome compacted so the messages get most of the short screen */
   #coach-header{padding:6px 12px;align-items:center}
   #coach-goal-block{flex-direction:row;align-items:baseline;gap:8px}
