@@ -795,9 +795,9 @@ function updatePeriodStats(data) {
 
   const distVal  = um ? `${totalKm.toFixed(1)} ${sub('','km').replace('  ',' ')}` : `${totalDist.toFixed(1)} ${sub('','mi').replace('  ',' ')}`;
   // helpers: primary bold value+unit, secondary muted value+unit
-  const dPrimVal  = um ? totalKm.toFixed(1)          : totalDist.toFixed(1);
+  const dPrimVal  = um ? fmt1(totalKm)          : fmt1(totalDist);
   const dPrimU    = um ? 'km'                         : 'mi';
-  const dSecVal   = um ? totalDist.toFixed(1)         : totalKm.toFixed(1);
+  const dSecVal   = um ? fmt1(totalDist)         : fmt1(totalKm);
   const dSecU     = um ? 'mi'                         : 'km';
   const dAvgPrimV = um ? avgKm.toFixed(1)             : avgDist.toFixed(1);
   const dAvgSecV  = um ? avgDist.toFixed(1)           : avgKm.toFixed(1);
@@ -856,6 +856,7 @@ function updatePeriodStats(data) {
 }
 
 function fmt(n) { return n.toLocaleString(); }
+function fmt1(n) { return n.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 }); }
 function fmtH(h) {
   const hh = Math.floor(h), mm = Math.round((h - hh) * 60);
   return mm ? `${hh}h ${mm}m` : `${hh}h`;
