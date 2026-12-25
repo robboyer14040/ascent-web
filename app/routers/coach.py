@@ -748,6 +748,8 @@ async def coach_chat(req: ChatRequest, request: Request):
                     yield sse("text", {"delta": payload})
                 elif kind == "tool":
                     yield sse("tool", {"label": payload})
+                elif kind == "status":
+                    yield sse("status", payload)
                 else:
                     yield sse("done", payload)
         except HTTPException as e:
@@ -1116,7 +1118,10 @@ def _model_kwargs(model: str) -> dict:
     if model in _MODERN_MODELS:
         return {
             "thinking":      {"type": "adaptive"},
-            "output_config": {"effort": "high"},
+            # "high" made a multi-tool turn take several minutes: Opus re-thinks
+            # at length after every tool round. Medium keeps the answers sharp
+            # while cutting most of that wait.
+            "output_config": {"effort": "medium"},
         }
     return {}
 
@@ -1197,7 +1202,13 @@ async def _stream_coach_reply(
                 **_model_kwargs(model),
             ) as stream:
                 async for event in stream:
-                    if (event.type == "content_block_delta"
+                    if event.type == "content_block_start":
+                        kind = getattr(getattr(event, "content_block", None), "type", "")
+                        if kind in ("thinking", "redacted_thinking"):
+                            yield ("status", {"phase": "thinking"})
+                        elif kind == "tool_use":
+                            yield ("status", {"phase": "tool"})
+                    elif (event.type == "content_block_delta"
                             and event.delta.type == "text_delta"):
                         reply_parts.append(event.delta.text)
                         yield ("text", event.delta.text)

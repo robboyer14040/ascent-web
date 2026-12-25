@@ -145,6 +145,13 @@
 
       <div id="coach-messages"></div>
 
+      <!-- Shown for the whole time a reply is being worked on -->
+      <div id="coach-working" hidden aria-live="polite">
+        <div class="coach-dots"><span></span><span></span><span></span></div>
+        <span id="coach-working-label">Coach is thinking…</span>
+        <span id="coach-working-elapsed"></span>
+      </div>
+
       <!-- Usage widget -->
       <div id="coach-usage-bar">
         <button id="coach-usage-toggle" onclick="coachToggleUsage(this)">

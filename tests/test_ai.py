@@ -578,9 +578,9 @@ def test_chat_request_shape(authed_client, test_db, monkeypatch):
     assert [t["name"] for t in call["tools"]] == coach_tools.TOOL_NAMES
     # Exactly one cache breakpoint, on the static system block.
     assert call["system"][0]["cache_control"] == {"type": "ephemeral"}
-    # Opus 5 gets adaptive thinking + high effort.
+    # Opus 5 gets adaptive thinking + medium effort.
     assert call["thinking"] == {"type": "adaptive"}
-    assert call["output_config"] == {"effort": "high"}
+    assert call["output_config"] == {"effort": "medium"}
     # The date anchor is the final message, as an operator-authority system turn.
     last = call["messages"][-1]
     assert last["role"] == "system"
