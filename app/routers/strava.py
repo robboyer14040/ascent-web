@@ -6,7 +6,7 @@ import os, json, time, asyncio
 from pathlib import Path
 from typing import Callable, Optional
 import httpx
-from fastapi import APIRouter, Request, Query
+from fastapi import APIRouter, BackgroundTasks, Request, Query
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from app.auth import get_session_user_id
 
@@ -208,6 +208,11 @@ async def strava_status(request: Request):
 
 # ── Sync page ─────────────────────────────────────────────────────────────────
 
+def rwgps_link_status(uid: int) -> dict:
+    from app.routers.rwgps import link_status
+    return link_status(uid)
+
+
 @router.get("/sync", response_class=HTMLResponse)
 async def strava_sync_page(request: Request):
     from app.auth import get_session_user_id
@@ -217,7 +222,8 @@ async def strava_sync_page(request: Request):
         return RedirectResponse("/login?next=/strava/sync", status_code=303)
     tokens  = load_tokens(user_id=uid)
     db      = db_getter()
-    last_ts = db.get_last_sync_time(user_id=uid)
+    last_ts = db.get_last_sync_time(user_id=uid)                       # any source
+    strava_last_ts = db.get_last_sync_time(user_id=uid, strava_only=True)
 
     # Format the date for display in the template
     last_sync_str = None
@@ -234,9 +240,10 @@ async def strava_sync_page(request: Request):
         "request":       request,
         "authorized":    bool(tokens.get("refresh_token")),
         "athlete":       tokens.get("athlete", {}),
-        "last_sync":     last_ts,
+        "last_sync":     strava_last_ts,
         "last_sync_str": last_sync_str,
         "db_count":      db.count_activities(user_id=uid),
+        "rwgps":         rwgps_link_status(uid),
         "is_admin":      bool(user and user.get("is_admin")),
         "ui_prefs":      ui_prefs,
     })
@@ -300,7 +307,7 @@ async def run_sync(
 
     if mode == "recent":
         db      = db_getter()
-        last_ts = db.get_last_sync_time(user_id=uid)
+        last_ts = db.get_last_sync_time(user_id=uid, strava_only=True)
         if last_ts:
             after_ts = last_ts - (2 * 24 * 3600)  # 2-day overlap as safety buffer
         else:
@@ -433,8 +440,51 @@ async def _deauth_is_genuine(user_id: int) -> bool:
     return False      # refresh succeeded — the grant is alive
 
 
+async def _apply_strava_activity_delete(uid: int, strava_id: int) -> None:
+    """An activity was deleted on Strava. Delete it in Ascent only if it is not
+    also on Ride with GPS; otherwise drop just its Strava link and photos.
+
+    Webhook events are unsigned, so nothing happens unless Strava itself
+    confirms the activity is gone."""
+    import logging, sqlite3
+    from app.strava_importer import strava_activity_exists, unlink_strava
+    from app import rwgps_importer
+    log = logging.getLogger("uvicorn")
+    db  = db_getter()
+    row = db._con.execute(
+        "SELECT id, rwgps_trip_id FROM activities WHERE user_id=? AND strava_activity_id=?",
+        (uid, strava_id)).fetchone()
+    if not row:
+        return
+    act_id, trip_id = row[0], row[1]
+    try:
+        token = await get_fresh_token(user_id=uid)
+    except Exception:
+        token = None
+    if await strava_activity_exists(token, strava_id) is not False:
+        log.warning(f"[webhook] Ignoring delete of Strava activity {strava_id}: "
+                    f"Strava does not confirm it is gone")
+        return
+    if trip_id:
+        import httpx
+        rw_token = db.get_user_rwgps_tokens(uid).get("access_token")
+        async with httpx.AsyncClient(timeout=15) as client:
+            on_rwgps = await rwgps_importer.trip_exists(client, rw_token, trip_id)
+        if on_rwgps is not False:
+            con = sqlite3.connect(db.path, timeout=30)
+            try:
+                unlink_strava(con, act_id, strava_id)
+                con.commit()
+            finally:
+                con.close()
+            log.info(f"[webhook] Strava activity {strava_id} deleted; kept activity {act_id} (on Ride with GPS)")
+            return
+    db.delete_activities([act_id], user_id=uid)
+    log.info(f"[webhook] Strava activity {strava_id} deleted; deleted activity {act_id}")
+
+
 @router.post("/webhook")
-async def strava_webhook_event(request: Request):
+async def strava_webhook_event(request: Request, background: BackgroundTasks):
     """
     Strava webhook event receiver.
     Per Strava API terms: on deauthorization we must immediately delete
@@ -465,7 +515,14 @@ async def strava_webhook_event(request: Request):
                     f"the stored Strava grant still refreshes (forged event?)")
             elif user:
                 uid = user["id"]
-                # Delete all activities imported from Strava for this user
+                # Delete the activities that came only from Strava. Ones also on
+                # Ride with GPS stay, stripped of their Strava id and photos.
+                from app.strava_importer import unlink_strava
+                for act_id, sid in db._con.execute(
+                        "SELECT id, strava_activity_id FROM activities WHERE user_id=? "
+                        "AND strava_activity_id IS NOT NULL AND rwgps_trip_id IS NOT NULL",
+                        (uid,)).fetchall():
+                    unlink_strava(db._con, act_id, sid)
                 cur = db._con.execute(
                     "DELETE FROM activities WHERE user_id=? AND strava_activity_id IS NOT NULL",
                     (uid,))
@@ -480,6 +537,12 @@ async def strava_webhook_event(request: Request):
                 log.info(f"[webhook] No user found for Strava athlete {owner_id} — nothing to clear")
         except Exception as e:
             log.error(f"[webhook] Error handling deauth for athlete {owner_id}: {e}")
+
+    # Activity deleted on Strava: checked and applied after responding.
+    if object_type == "activity" and aspect_type == "delete" and owner_id and event.get("object_id"):
+        user = db_getter().get_user_by_strava_athlete_id(str(owner_id))
+        if user:
+            background.add_task(_apply_strava_activity_delete, user["id"], int(event["object_id"]))
 
     # Always respond 200 immediately — Strava will retry on failure
     return {"status": "ok"}

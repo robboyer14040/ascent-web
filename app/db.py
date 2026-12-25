@@ -175,6 +175,8 @@ def build_activity(row: sqlite3.Row) -> dict:
         "uuid":             d.get("uuid"),
         "start_time":       d.get("creation_time_override_s") or d.get("creation_time_s"),
         "strava_activity_id": d.get("strava_activity_id"),
+        "rwgps_trip_id":    d.get("rwgps_trip_id"),
+        "source":           d.get("source"),
         "points_saved":     d.get("points_saved", 0),
         "points_count":     d.get("points_count", 0),
         "flags":            d.get("flags", 0),
@@ -301,6 +303,38 @@ _VALID_GPS_SQL = (
 )
 
 
+# ── Cross-source linking ──────────────────────────────────────────────────────
+# The same ride often reaches Ascent from both Strava and Ride with GPS. Before
+# inserting, each importer looks for an activity of the user's that is not yet
+# linked to its own service and starts at the same moment with about the same
+# distance; if one exists it is linked instead of duplicated. The two services
+# measure distance a little differently, hence the relative tolerance.
+LINK_START_WINDOW_S = 60
+LINK_DIST_TOL_MI    = 0.1
+LINK_DIST_TOL_FRAC  = 0.02
+
+
+def find_link_candidate(con: sqlite3.Connection, user_id: int, start_unix: int,
+                        dist_mi: float, unlinked_col: str) -> Optional[int]:
+    """Return the id of the activity to link to, or None.
+
+    unlinked_col names the importer's own id column ('strava_activity_id' or
+    'rwgps_trip_id'); only rows where it is empty are candidates."""
+    assert unlinked_col in ("strava_activity_id", "rwgps_trip_id")
+    tol = max(LINK_DIST_TOL_MI, (dist_mi or 0) * LINK_DIST_TOL_FRAC)
+    row = con.execute(
+        f"""SELECT id FROM activities
+            WHERE user_id = ?
+              AND ({unlinked_col} IS NULL OR {unlinked_col} = '')
+              AND ABS(COALESCE(creation_time_override_s, creation_time_s) - ?) <= ?
+              AND ABS(COALESCE(distance_mi, 0) - ?) <= ?
+            ORDER BY ABS(COALESCE(creation_time_override_s, creation_time_s) - ?)
+            LIMIT 1""",
+        (user_id, start_unix, LINK_START_WINDOW_S, dist_mi or 0, tol, start_unix),
+    ).fetchone()
+    return row[0] if row else None
+
+
 # ── AscentDB ──────────────────────────────────────────────────────────────────
 
 class AscentDB:
@@ -338,6 +372,20 @@ class AscentDB:
                 self._con.commit()
             except Exception:
                 pass
+        # Migration: activity source (where it first came from) + Ride with GPS link.
+        # Rows that predate `source` are labelled from what they carry: a Strava id
+        # means Strava, anything else was a file upload.
+        for col in ("source TEXT", "rwgps_trip_id INTEGER"):
+            try:
+                self._con.execute(f"ALTER TABLE activities ADD COLUMN {col}")
+                self._con.commit()
+            except Exception:
+                pass
+        self._con.execute(
+            "UPDATE activities SET source = CASE "
+            "WHEN strava_activity_id IS NOT NULL AND strava_activity_id != '' THEN 'strava' "
+            "ELSE 'file' END WHERE source IS NULL")
+        self._con.commit()
         # Lazy-create points_summary table for fast segment compare
         self._con.execute("""
             CREATE TABLE IF NOT EXISTS points_summary (
@@ -468,6 +516,28 @@ class AscentDB:
             con.executemany(
                 "INSERT OR IGNORE INTO strava_deleted_activities (user_id, strava_activity_id) VALUES (?, ?)",
                 [(user_id, sid) for sid in strava_ids],
+            )
+            con.commit()
+        finally:
+            con.close()
+
+    def block_rwgps_trips(self, user_id: int, trip_ids: list) -> None:
+        """Record Ride with GPS trip IDs so they are never re-imported after deletion."""
+        if not trip_ids:
+            return
+        con = sqlite3.connect(self.path, timeout=30)
+        try:
+            con.execute("""
+                CREATE TABLE IF NOT EXISTS rwgps_deleted_trips (
+                    user_id       INTEGER NOT NULL,
+                    rwgps_trip_id INTEGER NOT NULL,
+                    deleted_at    INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+                    PRIMARY KEY (user_id, rwgps_trip_id)
+                )
+            """)
+            con.executemany(
+                "INSERT OR IGNORE INTO rwgps_deleted_trips (user_id, rwgps_trip_id) VALUES (?, ?)",
+                [(user_id, tid) for tid in trip_ids],
             )
             con.commit()
         finally:
@@ -1873,16 +1943,25 @@ class AscentDB:
         )
         self._con.commit()
 
-    def get_last_sync_time(self, user_id: Optional[int] = None) -> Optional[int]:
-        """Return unix timestamp of the most recent activity in the DB."""
+    def get_last_sync_time(self, user_id: Optional[int] = None,
+                           strava_only: bool = False) -> Optional[int]:
+        """Return unix timestamp of the most recent activity in the DB.
+
+        strava_only limits it to activities linked to Strava — what Strava's
+        "Fetch Most Recent" must start from, so a newer Ride with GPS ride does
+        not hide older Strava ones."""
+        strava = (" AND strava_activity_id IS NOT NULL AND strava_activity_id != ''"
+                  if strava_only else "")
         if user_id is not None:
             row = self._con.execute(
-                "SELECT MAX(COALESCE(creation_time_override_s, creation_time_s)) FROM activities WHERE user_id=?",
+                "SELECT MAX(COALESCE(creation_time_override_s, creation_time_s)) FROM activities WHERE user_id=?"
+                + strava,
                 (user_id,)
             ).fetchone()
         else:
             row = self._con.execute(
-                "SELECT MAX(COALESCE(creation_time_override_s, creation_time_s)) FROM activities"
+                "SELECT MAX(COALESCE(creation_time_override_s, creation_time_s)) FROM activities WHERE 1=1"
+                + strava
             ).fetchone()
         return row[0] if row and row[0] else None
 
@@ -2213,7 +2292,8 @@ class AscentDB:
         """)
         # Add per-user key columns if missing (migration)
         for col in ("anthropic_api_key TEXT", "strava_client_id TEXT", "strava_client_secret TEXT",
-                    "last_active_at INTEGER", "avatar_path TEXT"):
+                    "last_active_at INTEGER", "avatar_path TEXT",
+                    "rwgps_user_id TEXT", "rwgps_tokens_json TEXT", "rwgps_sync_cursor TEXT"):
             try:
                 self._con.execute(f"ALTER TABLE users ADD COLUMN {col}")
                 self._con.commit()
@@ -2291,6 +2371,49 @@ class AscentDB:
             try: return json_mod.loads(row[0])
             except Exception: pass
         return {}
+
+    # ── Ride with GPS link ────────────────────────────────────────────────────
+    # RWGPS OAuth tokens carry no expiry or refresh token, so the stored JSON is
+    # just {"access_token": ..., "user_id": ...}. The sync cursor is RWGPS's own
+    # meta.rwgps_datetime from the last sync, passed back as `since`.
+
+    def get_user_rwgps_tokens(self, user_id: int) -> dict:
+        import json as json_mod
+        self._ensure_users_tables()
+        row = self._con.execute(
+            "SELECT rwgps_tokens_json FROM users WHERE id=?", (user_id,)
+        ).fetchone()
+        if row and row[0]:
+            try: return json_mod.loads(row[0])
+            except Exception: pass
+        return {}
+
+    def set_user_rwgps(self, user_id: int, tokens: Optional[dict]):
+        """Store (or with tokens=None, clear) a user's RWGPS link. Clearing also
+        resets the sync cursor so a reconnect starts with a full sync."""
+        import json as json_mod
+        self._ensure_users_tables()
+        if tokens:
+            self._con.execute(
+                "UPDATE users SET rwgps_tokens_json=?, rwgps_user_id=? WHERE id=?",
+                (json_mod.dumps(tokens), str(tokens.get("user_id") or "") or None, user_id))
+        else:
+            self._con.execute(
+                "UPDATE users SET rwgps_tokens_json=NULL, rwgps_user_id=NULL, "
+                "rwgps_sync_cursor=NULL WHERE id=?", (user_id,))
+        self._con.commit()
+
+    def get_user_by_rwgps_user_id(self, rwgps_user_id) -> Optional[dict]:
+        self._ensure_users_tables()
+        row = self._con.execute(
+            "SELECT * FROM users WHERE rwgps_user_id=?", (str(rwgps_user_id),)
+        ).fetchone()
+        return dict(row) if row else None
+
+    def set_rwgps_sync_cursor(self, user_id: int, cursor: Optional[str]):
+        self._ensure_users_tables()
+        self._con.execute("UPDATE users SET rwgps_sync_cursor=? WHERE id=?", (cursor, user_id))
+        self._con.commit()
 
     def update_user_settings(self, user_id: int, **kwargs):
         """Update user settings fields. Allowed: share_activities, share_segments, username, avatar_path."""

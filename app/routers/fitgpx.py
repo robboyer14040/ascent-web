@@ -98,12 +98,15 @@ def _insert_activity(db, user_id, name, activity_type, start_unix, dist_mi,
                      avg_hr, max_hr, avg_cad, avg_speed_mph, max_speed_mph,
                      avg_power, max_power, calories,
                      start_lat, start_lon,
-                     points_rows_no_tid) -> int:
+                     points_rows_no_tid, extra_cols: Optional[dict] = None) -> int:
     """
     Insert an imported activity + points into the DB.
     points_rows_no_tid: list of 12-tuples (no track_id column).
+    extra_cols: further activities columns to set on the new row (callers'
+    own column names, never user input). `source` defaults to 'file'.
     Returns the new activity row id.
     """
+    extra_cols = {"source": "file", **(extra_cols or {})}
     attrs_json = _build_attrs_json(
         name, activity_type, elapsed_s, moving_s, dist_mi,
         climb_ft, descent_ft, avg_hr, max_hr, avg_cad,
@@ -170,6 +173,10 @@ def _insert_activity(db, user_id, name, activity_type, start_unix, dist_mi,
             start_lat, start_lon,
         ))
         activity_id = cur.lastrowid
+        con.execute(
+            f"UPDATE activities SET {', '.join(f'{k}=?' for k in extra_cols)} WHERE id=?",
+            list(extra_cols.values()) + [activity_id],
+        )
 
         if points_rows_no_tid:
             full_rows = [(activity_id,) + tuple(row) for row in points_rows_no_tid]
@@ -470,19 +477,31 @@ async def import_gpx(request: Request, file: UploadFile = File(...)):
 @router.post("/import/fit")
 async def import_fit(request: Request, file: UploadFile = File(...)):
     uid = require_user(request)
-
+    data = await file.read()
     try:
-        import fitparse
+        name, activity_type, start_unix, raw_pts = parse_fit_bytes(data, file.filename)
     except ImportError:
         raise HTTPException(500, "fitparse library not installed")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return _finish_import(request, uid, name, activity_type, start_unix, raw_pts,
+                          use_fit_fields=True)
 
-    data = await file.read()
+
+def parse_fit_bytes(data: bytes, filename: Optional[str]) -> tuple:
+    """Parse a FIT file into (name, activity_type, start_unix, raw_pts).
+
+    Shared by the upload endpoint and the Ride with GPS importer. Raises
+    ImportError when fitparse is missing and ValueError for an unreadable file
+    or one with no GPS points."""
+    import fitparse
+
     try:
         ff = fitparse.FitFile(io.BytesIO(data))
     except Exception as e:
-        raise HTTPException(400, f"Invalid FIT file: {e}")
+        raise ValueError(f"Invalid FIT file: {e}")
 
-    name          = file.filename or "Imported Activity"
+    name          = filename or "Imported Activity"
     activity_type = "Workout"
     start_unix    = None
 
@@ -549,13 +568,12 @@ async def import_fit(request: Request, file: UploadFile = File(...)):
                          "fit_speed_mps": float(d["speed"]) if "speed" in d else None})
 
     if not raw_pts:
-        raise HTTPException(400, "No GPS track points found in FIT file")
+        raise ValueError("No GPS track points found in FIT file")
 
     if start_unix is None:
         start_unix = int(datetime.now(timezone.utc).timestamp())
 
-    return _finish_import(request, uid, name, activity_type, start_unix, raw_pts,
-                          use_fit_fields=True)
+    return name, activity_type, start_unix, raw_pts
 
 
 # ── SHARED COMPUTE + INSERT ───────────────────────────────────────────────────
@@ -578,10 +596,10 @@ def _normalized_power(pwrs: list) -> float:
     return (sum(v ** 4 for v in rolling) / len(rolling)) ** 0.25
 
 
-def _finish_import(request: Request, uid: int, name: str, activity_type: str,
-                   start_unix: int, raw_pts: list,
-                   use_fit_fields: bool = False) -> JSONResponse:
-    """Compute stats, build points rows, insert, return JSON."""
+def compute_import(start_unix: int, raw_pts: list, use_fit_fields: bool = False) -> dict:
+    """Compute summary stats and points rows from parsed track points.
+
+    Shared by file uploads and the Ride with GPS importer."""
     cum_dist_mi    = 0.0
     total_climb_ft = 0.0
     total_descent_ft = 0.0
@@ -673,6 +691,25 @@ def _finish_import(request: Request, uid: int, name: str, activity_type: str,
     avg_power = round(sum(pwrs) / len(pwrs), 1) if pwrs else None
     max_power = max(pwrs) if pwrs else None
 
+    return {
+        "dist_mi": dist_mi, "elapsed_s": elapsed_s, "moving_s": moving_s,
+        "climb_ft": total_climb_ft, "descent_ft": total_descent_ft,
+        "avg_hr": avg_hr, "max_hr": max_hr, "avg_cad": avg_cad,
+        "avg_speed_mph": avg_moving_speed_mph, "max_speed_mph": max_speed_mph,
+        "avg_power": avg_power, "max_power": max_power,
+        "start_lat": raw_pts[0]["lat"] if raw_pts else None,
+        "start_lon": raw_pts[0]["lon"] if raw_pts else None,
+        "points_rows": points_rows,
+    }
+
+
+def _finish_import(request: Request, uid: int, name: str, activity_type: str,
+                   start_unix: int, raw_pts: list,
+                   use_fit_fields: bool = False) -> JSONResponse:
+    """Compute stats, build points rows, insert, return JSON."""
+    st      = compute_import(start_unix, raw_pts, use_fit_fields)
+    dist_mi = st["dist_mi"]
+
     db     = db_getter()
     dup_id = _check_duplicate(db, uid, start_unix, dist_mi)
     if dup_id:
@@ -680,18 +717,15 @@ def _finish_import(request: Request, uid: int, name: str, activity_type: str,
                              "message": "An activity with the same start time and distance already exists."},
                             status_code=409)
 
-    start_lat = raw_pts[0]["lat"] if raw_pts else None
-    start_lon = raw_pts[0]["lon"] if raw_pts else None
-
     activity_id = _insert_activity(
         db, uid, name, activity_type, start_unix, dist_mi,
-        elapsed_s, moving_s,
-        total_climb_ft, total_descent_ft,
-        avg_hr, max_hr, avg_cad,
-        avg_moving_speed_mph, max_speed_mph,
-        avg_power, max_power, None,
-        start_lat, start_lon,
-        points_rows,
+        st["elapsed_s"], st["moving_s"],
+        st["climb_ft"], st["descent_ft"],
+        st["avg_hr"], st["max_hr"], st["avg_cad"],
+        st["avg_speed_mph"], st["max_speed_mph"],
+        st["avg_power"], st["max_power"], None,
+        st["start_lat"], st["start_lon"],
+        st["points_rows"],
     )
 
     return JSONResponse({"id": activity_id, "name": name,

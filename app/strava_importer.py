@@ -424,6 +424,44 @@ def get_photos_dir(db_path: str, strava_id: int) -> Path:
     d.mkdir(parents=True, exist_ok=True)
     return d
 
+
+def unlink_strava(con, activity_id: int, strava_id) -> None:
+    """Detach an activity from Strava but keep it (it is still on another
+    source). Removes the Strava id, Strava visibility and the Strava photos —
+    the copies on disk too. The caller commits."""
+    con.execute(
+        "UPDATE activities SET strava_activity_id=NULL, strava_visibility=NULL, "
+        "local_media_items_json=NULL WHERE id=?", (activity_id,))
+    # Lazily-added photo metadata columns (see routers/photos.py); may be absent.
+    for col in ("local_video_urls_json", "local_media_captions_json",
+                "local_media_locations_json"):
+        try:
+            con.execute(f"UPDATE activities SET {col}=NULL WHERE id=?", (activity_id,))
+        except sqlite3.OperationalError:
+            pass
+    if strava_id:
+        db_path = con.execute("PRAGMA database_list").fetchone()[2]
+        shutil.rmtree(Path(db_path).parent / "support" / "photos" / str(strava_id),
+                      ignore_errors=True)
+
+
+async def strava_activity_exists(token: Optional[str], strava_id) -> Optional[bool]:
+    """True/False when Strava answers clearly, None when it cannot be told
+    (no token, network trouble, rate limit) — callers then keep the activity."""
+    if not token or not strava_id:
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            resp = await client.get(f"https://www.strava.com/api/v3/activities/{strava_id}",
+                                    headers={"Authorization": f"Bearer {token}"})
+    except Exception:
+        return None
+    if resp.status_code == 200:
+        return True
+    if resp.status_code == 404:
+        return False
+    return None
+
 async def download_activity_photos(
     client: httpx.AsyncClient,
     token: str,
@@ -620,6 +658,18 @@ class StravaImporter:
 
         con = self._connect()
         try:
+            # Already in Ascent from another source (Ride with GPS)? Link it
+            # rather than importing the same ride twice.
+            from app.db import find_link_candidate
+            link_id = find_link_candidate(con, user_id, start_unix, dist_mi,
+                                          "strava_activity_id")
+            if link_id:
+                con.execute(
+                    "UPDATE activities SET strava_activity_id=?, strava_visibility=? WHERE id=?",
+                    (strava_id, act.get("visibility"), link_id))
+                con.commit()
+                return link_id
+
             cur = con.execute("""
                 INSERT INTO activities (
                     uuid, name, creation_time_s, creation_time_override_s,
@@ -640,7 +690,7 @@ class StravaImporter:
                     local_media_items_json, photo_urls_json,
                     start_lat, start_lon,
                     map_min_lat, map_max_lat, map_min_lon, map_max_lon,
-                    strava_visibility
+                    strava_visibility, source
                 ) VALUES (
                     ?,?,?,NULL,
                     ?,?,
@@ -660,7 +710,7 @@ class StravaImporter:
                     NULL,NULL,
                     ?,?,
                     ?,?,?,?,
-                    ?
+                    ?, 'strava'
                 )
             """, (
                 act_uuid,

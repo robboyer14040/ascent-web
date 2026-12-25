@@ -285,6 +285,48 @@ input[readonly]{color:var(--muted);cursor:default}
 
   <!-- ── Training Profile ─────────────────────────────────────────────────── -->
 
+  <!-- ── Connected Accounts ─────────────────────────────────────────────── -->
+  <div class="card" id="accounts-card">
+    <div class="card-header">
+      <h1>Connected Accounts</h1>
+    </div>
+    <p class="section-intro">Services Ascent imports your activities from. Sync them from the Sync page.</p>
+    <div style="display:flex;flex-direction:column;gap:.75rem">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:1rem">
+        <div>
+          <div style="font-weight:500">Strava</div>
+          <div style="color:var(--muted);font-size:12px">{% if strava_connected %}Connected{% else %}Not connected{% endif %}</div>
+        </div>
+        {% if strava_connected %}
+        <a href="/strava/sync" class="btn btn-ghost btn-sm">Sync…</a>
+        {% else %}
+        <a href="/strava/connect" class="btn btn-ghost btn-sm">Connect</a>
+        {% endif %}
+      </div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:1rem">
+        <div>
+          <div style="font-weight:500">Ride with GPS</div>
+          <div style="color:var(--muted);font-size:12px">
+            {% if not rwgps.configured %}Not set up on this server
+            {% elif rwgps.connected %}Connected{% if rwgps.name %} as {{ rwgps.name }}{% endif %}
+            {% else %}Not connected{% endif %}
+          </div>
+        </div>
+        {% if rwgps.configured %}
+          {% if rwgps.connected %}
+          <div style="display:flex;gap:.5rem">
+            <a href="/strava/sync" class="btn btn-ghost btn-sm">Sync…</a>
+            <a href="/rwgps/disconnect?next=/settings" class="btn btn-ghost btn-sm"
+               onclick="return confirm('Disconnect Ride with GPS? Activities already imported stay in Ascent.')">Disconnect</a>
+          </div>
+          {% else %}
+          <a href="/rwgps/connect" class="btn btn-blue btn-sm">Connect</a>
+          {% endif %}
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
   <div class="card">
     <div class="card-header">
       <h1>Training Profile</h1>

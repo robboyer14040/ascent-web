@@ -124,6 +124,12 @@ def _ensure_user_media_table():
                 created_at TEXT DEFAULT (datetime('now'))
             )
         """)
+        # Photos imported from Ride with GPS keep their RWGPS id so a re-sync
+        # does not download them again.
+        try:
+            con.execute("ALTER TABLE user_media ADD COLUMN rwgps_photo_id INTEGER")
+        except sqlite3.OperationalError:
+            pass
         con.commit()
     finally:
         con.close()

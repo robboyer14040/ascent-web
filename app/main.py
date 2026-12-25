@@ -35,6 +35,7 @@ from app.routers import tours
 from app.routers import tour_blog
 from app.routers import route_builder
 from app.routers import forecast
+from app.routers import rwgps
 from app.auth import get_session_user_id, is_deployed
 
 load_dotenv()
@@ -84,7 +85,13 @@ async def lifespan(app: FastAPI):
         print(f"[Ascent] ✓ Connected — {count} activities")
     except Exception as e:
         print(f"[Ascent] ⚠ DB not connected: {e}")
+    rwgps_task = None
+    if rwgps.is_configured():
+        import asyncio
+        rwgps_task = asyncio.create_task(rwgps.scheduled_sync_loop(get_db))
     yield
+    if rwgps_task:
+        rwgps_task.cancel()
     if _db:
         _db.close()
 
@@ -139,7 +146,7 @@ def type_badge(t):
 
 templates.env.filters["fmt_date"]   = fmt_date
 templates.env.filters["type_badge"] = type_badge
-templates.env.globals["app_version"] = "v0.7.549"
+templates.env.globals["app_version"] = "v0.7.550"
 
 # ── wire routers ──────────────────────────────────────────────────────────────
 activities.db_getter = get_db
@@ -186,6 +193,10 @@ app.include_router(route_builder.router)
 
 forecast.db_getter = get_db
 app.include_router(forecast.router, prefix="/api")
+
+rwgps.db_getter = get_db
+rwgps.templates = templates
+app.include_router(rwgps.router, prefix="/rwgps")
 
 @app.get("/shell", response_class=HTMLResponse)
 async def shell(request: Request):

@@ -115,7 +115,7 @@ browser verification — the JS harness only covers the pure helpers.
 - `app/main.py` — FastAPI entry, lifespan setup, router wiring
 - `app/db.py` — The core SQLite data layer (some routers also run their own queries)
 - `app/auth.py` — bcrypt password hashing + itsdangerous session tokens
-- `app/routers/` — Route handlers split by domain: `activities`, `api`, `auth`, `coach`, `fitgpx` (GPX/FIT export+import), `forecast`, `photos`, `route_builder` (route planning), `settings`, `strava`, `tour_blog`, `tours` (shared tours with per-user stage completion), `weather`
+- `app/routers/` — Route handlers split by domain: `activities`, `api`, `auth`, `coach`, `fitgpx` (GPX/FIT export+import), `forecast`, `rwgps` (Ride with GPS link, sync, webhook), `photos`, `route_builder` (route planning), `settings`, `strava`, `tour_blog`, `tours` (shared tours with per-user stage completion), `weather`
 - `app/templates/` — Jinja2 templates; partials are prefixed with `_`.
 - `app/static/` — JavaScript extracted from the templates (e.g. `main.js`, `coach.js`, `activity_detail.js`).
 
@@ -158,6 +158,11 @@ SMTP_USER            # Optional: SMTP login username
 SMTP_PASSWORD        # Optional: SMTP login password / app password
 SMTP_FROM            # Optional: From address (defaults to SMTP_USER)
 STADIA_API_KEY       # Optional: Stadia Maps tile API key (route builder; falls back to OSM)
+RWGPS_CLIENT_ID      # Optional: Ride with GPS OAuth (activity import)
+RWGPS_CLIENT_SECRET  # Optional: Ride with GPS OAuth
+RWGPS_API_KEY        # Optional: Ride with GPS API client key (x-rwgps-api-key)
+RWGPS_API_SECRET     # Optional: verifies Ride with GPS webhook signatures
+RWGPS_REDIRECT_URI   # Optional: Ride with GPS callback URL (defaults to <host>/rwgps/callback)
 ```
 
 ## Versioning

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="theme-color" content="#1c1c1e"><link rel="manifest" href="/static/manifest.json">
-<title>Strava Sync — Ascent</title>
+<title>Sync — Ascent</title>
 <link rel="stylesheet" href="/static/theme.css?v={{ app_version }}">
 <link rel="stylesheet" href="/static/mob_nav.css?v={{ app_version }}">
 <script>(function(){var t={{ ui_prefs.get('theme','') | tojson }};if(t)document.documentElement.dataset.theme=t;})();</script>
@@ -38,6 +38,8 @@ p:last-child{margin-bottom:0}
 .athlete{font-weight:600}
 .btn{display:inline-flex;align-items:center;gap:.5rem;padding:.55rem 1.1rem;border-radius:8px;font-size:.9rem;font-weight:600;cursor:pointer;border:none;text-decoration:none;transition:background .15s;white-space:nowrap}
 .btn-strava{background:#fc4c02;color:#fff}.btn-strava:hover{background:#e04402}
+.btn-rwgps{background:var(--accent-blue,#0a84ff);color:#fff}.btn-rwgps:hover{filter:brightness(.92)}
+.src-note{font-size:.75rem;color:var(--muted);margin:.6rem 0 0;text-align:center}
 .btn-primary{background:var(--accent);color:#fff}.btn-primary:hover{background:#ea6c0a}
 .btn-ghost{background:transparent;border:1px solid var(--border2);color:var(--text)}.btn-ghost:hover{border-color:var(--accent);color:var(--accent)}
 .btn-secondary{background:var(--surface2);color:var(--text)}.btn-secondary:hover{background:var(--border2)}
@@ -130,15 +132,8 @@ p:last-child{margin-bottom:0}
 <div class="container">
 
   <div class="card">
-    <h1>Strava Sync</h1>
-
-    {% if authorized %}
-    <div class="status-row">
-      <div class="dot dot-green"></div>
-      <span>Connected{% if athlete %} as <span class="athlete">{{ athlete.get("firstname","") }} {{ athlete.get("lastname","") }}</span>{% endif %}</span>
-    </div>
-
-    <div class="stat-row">
+    <h1>Sync</h1>
+    <div class="stat-row" style="margin-bottom:0">
       <div class="stat">
         <div class="stat-val">{{ db_count }}</div>
         <div class="stat-lbl">In Database</div>
@@ -149,6 +144,17 @@ p:last-child{margin-bottom:0}
         </div>
         <div class="stat-lbl">Most Recent Activity</div>
       </div>
+    </div>
+    <p class="src-note">Activities from every source.</p>
+  </div>
+
+  <div class="card">
+    <h1>Strava</h1>
+
+    {% if authorized %}
+    <div class="status-row">
+      <div class="dot dot-green"></div>
+      <span>Connected{% if athlete %} as <span class="athlete">{{ athlete.get("firstname","") }} {{ athlete.get("lastname","") }}</span>{% endif %}</span>
     </div>
 
     <div class="tip">
@@ -219,6 +225,56 @@ p:last-child{margin-bottom:0}
     </a>
   </div>
 
+  <div class="card" id="rwgps-card">
+    <h1>Ride with GPS</h1>
+
+    {% if not rwgps.configured %}
+    <div class="status-row">
+      <div class="dot dot-grey"></div>
+      <span>Ride with GPS is not set up on this server</span>
+    </div>
+
+    {% elif rwgps.connected %}
+    <div class="status-row">
+      <div class="dot dot-green"></div>
+      <span>Connected{% if rwgps.name %} as <span class="athlete">{{ rwgps.name }}</span>{% endif %}</span>
+    </div>
+
+    <div class="tip">
+      Each new activity is imported <strong>complete</strong>: its original FIT file and photos.
+      Rides already in Ascent from Strava are linked rather than imported twice.
+    </div>
+
+    <h2>What to fetch</h2>
+
+    <div class="quick-actions">
+      <button class="qa-btn qa-recent" id="rw-changes" onclick="selectRwgps('changes')">
+        <div class="qa-title">⬆ Sync Changes</div>
+        <div class="qa-sub" id="rw-changes-sub">New, edited and deleted activities since your last sync</div>
+      </button>
+      <button class="qa-btn" id="rw-full" onclick="selectRwgps('full')">
+        <div class="qa-title">🔁 Full Resync</div>
+        <div class="qa-sub">Check your whole Ride with GPS library again</div>
+      </button>
+    </div>
+
+    <div class="btn-row" style="margin-top:0">
+      <button class="btn btn-rwgps" id="rwgpsSyncBtn" onclick="startRwgpsSync()">Start Sync</button>
+      <div style="flex:1"></div>
+      <a href="/rwgps/disconnect?next=/strava/sync" class="btn btn-ghost" style="font-weight:700"
+         onclick="return confirm('Disconnect Ride with GPS? Activities already imported stay in Ascent.')">Disconnect</a>
+    </div>
+
+    {% else %}
+    <div class="status-row">
+      <div class="dot dot-grey"></div>
+      <span>Not connected to Ride with GPS</span>
+    </div>
+    <p>Connect your Ride with GPS account to import its activities. The first sync imports your whole library.</p>
+    <a href="/rwgps/connect" class="btn btn-rwgps">Connect Ride with GPS</a>
+    {% endif %}
+  </div>
+
   <div class="card" id="progress-section">
     <div class="prog-header">
       <h2 id="prog-title">Syncing…</h2>
@@ -239,10 +295,11 @@ p:last-child{margin-bottom:0}
 // ── State ─────────────────────────────────────────────────────────────────────
 let quickMode = 'recent';  // 'recent' | 'range' | 'all'
 let syncing   = false;
-const lastSyncTs = {{ last_sync | default(0) }};  // unix ts of most recent activity in DB
+const lastSyncTs = {{ last_sync | default(0) }};  // unix ts of most recent Strava-linked activity
 
 // ── Init ──────────────────────────────────────────────────────────────────────
 (function init() {
+  if (document.getElementById('date-to')) {   // Strava controls exist only when connected
   // Default date range: last 90 days to today
   const today  = new Date();
   const ago90  = new Date(today - 90 * 86400_000);
@@ -260,6 +317,22 @@ const lastSyncTs = {{ last_sync | default(0) }};  // unix ts of most recent acti
   }
 
   selectQuick('recent');
+  }
+
+  // Ride with GPS: last sync label, and the first full import right after connecting
+  const rwLast = {{ (rwgps.last_sync or '') | tojson }};
+  const rwSub  = document.getElementById('rw-changes-sub');
+  if (rwSub) {
+    rwSub.textContent = rwLast
+      ? 'Changes since ' + new Date(rwLast).toLocaleString('en-US',{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'})
+      : 'Never synced — will import your whole library';
+    selectRwgps('changes');
+    const params = new URLSearchParams(location.search);
+    if (params.get('rwgps') === 'connected') {
+      history.replaceState(null, '', location.pathname);
+      startRwgpsSync();
+    }
+  }
 })();
 
 function fmtDateInput(d) {
@@ -304,8 +377,29 @@ function startSync() {
   }
   // 'recent' and 'all' need no extra params — server handles them
 
+  runSync(url, 'syncBtn');
+}
+
+// ── Ride with GPS ─────────────────────────────────────────────────────────────
+let rwgpsMode = 'changes';  // 'changes' | 'full'
+
+function selectRwgps(mode) {
+  rwgpsMode = mode;
+  ['changes','full'].forEach(m => {
+    const el = document.getElementById('rw-' + m);
+    if (el) el.classList.toggle('selected', m === mode);
+  });
+}
+
+function startRwgpsSync() {
+  if (syncing) return;
+  runSync('/rwgps/run-sync?mode=' + rwgpsMode, 'rwgpsSyncBtn');
+}
+
+// ── Shared progress (both sources stream the same event shapes) ──────────────
+function runSync(url, btnId) {
   syncing = true;
-  document.getElementById('syncBtn').disabled = true;
+  document.getElementById(btnId).disabled = true;
   document.getElementById('progress-section').style.display = 'block';
   document.getElementById('log').innerHTML = '';
   document.getElementById('prog-bar').style.width = '0%';
@@ -339,7 +433,7 @@ function startSync() {
       document.getElementById('prog-title').textContent = 'Sync complete';
       updateCounts(ev.imported, ev.skipped);
       document.getElementById('viewBtn').style.display = '';
-      document.getElementById('syncBtn').disabled = false;
+      document.getElementById(btnId).disabled = false;
       syncing = false;
       es.close();
     }
@@ -349,7 +443,7 @@ function startSync() {
     if (!syncing) return;
     log('Connection interrupted — sync may be incomplete', 'log-err');
     syncing = false;
-    document.getElementById('syncBtn').disabled = false;
+    document.getElementById(btnId).disabled = false;
     es.close();
   };
 }

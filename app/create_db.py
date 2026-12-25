@@ -64,7 +64,9 @@ CREATE TABLE IF NOT EXISTS activities (
     map_min_lat              REAL,
     map_max_lat              REAL,
     map_min_lon              REAL,
-    map_max_lon              REAL
+    map_max_lon              REAL,
+    source                   TEXT,      -- where the activity first came from: strava | rwgps | file
+    rwgps_trip_id            INTEGER
 );
 """
 
@@ -142,6 +144,7 @@ INDEXES = [
     "CREATE INDEX IF NOT EXISTS i_points_track_time ON points(track_id, wall_clock_delta_s, active_time_delta_s);",
     "CREATE INDEX IF NOT EXISTS idx_activities_user_id ON activities(user_id);",
     "CREATE INDEX IF NOT EXISTS idx_activities_user_bbox ON activities(user_id, map_min_lat, map_max_lat, map_min_lon, map_max_lon);",
+    "CREATE INDEX IF NOT EXISTS idx_activities_rwgps ON activities(rwgps_trip_id);",
 ]
 
 

@@ -112,7 +112,19 @@ async def settings_page(request: Request):
         "username":        getpass.getuser(),
         "anthropic_key_masked":  _mask_key(anthropic_key) if anthropic_key else "",
         "ui_prefs":        ui_prefs,
+        "strava_connected": bool(load_strava_tokens(user_id=uid).get("refresh_token")),
+        "rwgps":           rwgps_link_status(uid),
     })
+
+
+def load_strava_tokens(user_id: int) -> dict:
+    from app.routers.strava import load_tokens
+    return load_tokens(user_id=user_id)
+
+
+def rwgps_link_status(user_id: int) -> dict:
+    from app.routers.rwgps import link_status
+    return link_status(user_id)
 
 
 # ── Database endpoints ────────────────────────────────────────────────────────
