@@ -210,6 +210,14 @@ def test_failed_item_keeps_the_cursor_for_a_retry(test_db, rw_user, routes, monk
     events = _run(rwgps_importer.sync(test_db, rw_user))
     assert any(e["type"] == "error" for e in events)
     assert test_db.get_user(rw_user)["rwgps_sync_cursor"] == "2025-01-01T00:00:00Z"
+    assert "last_sync" not in events[-1]
+
+
+def test_done_event_carries_the_new_cursor(test_db, rw_user, routes):
+    _sync_feed(routes, [])
+    events = _run(rwgps_importer.sync(test_db, rw_user))
+    cursor = test_db.get_user(rw_user)["rwgps_sync_cursor"]
+    assert cursor and events[-1]["last_sync"] == cursor
 
 
 def test_latest_action_wins_and_other_users_pins_are_ignored():

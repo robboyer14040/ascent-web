@@ -405,13 +405,16 @@ async def _sync(db, user_id: int, full: bool):
     counts = {"imported": 0, "linked": 0, "updated": 0, "deleted": 0, "skipped": 0}
     failures = 0
 
+    saved_cursor = None   # sent with "done" so the page can update its "Changes since" label
+
     def done_event():
         parts = [f"{v} {k}" for k, v in counts.items() if v and k != "skipped"]
         msg = "Done — " + (", ".join(parts) if parts else "nothing new")
         if counts["skipped"]:
             msg += f" ({counts['skipped']} unchanged or skipped)"
         return {"type": "done", "msg": msg, "imported": counts["imported"],
-                "linked": counts["linked"], "skipped": counts["skipped"]}
+                "linked": counts["linked"], "skipped": counts["skipped"],
+                **({"last_sync": saved_cursor} if saved_cursor else {})}
 
     async with httpx.AsyncClient(timeout=60, follow_redirects=True) as client:
         try:
@@ -457,6 +460,7 @@ async def _sync(db, user_id: int, full: bool):
     # retried next time (re-processing is harmless: imports are idempotent).
     if new_cursor and not failures:
         db.set_rwgps_sync_cursor(user_id, new_cursor)
+        saved_cursor = new_cursor
     yield done_event()
 
 

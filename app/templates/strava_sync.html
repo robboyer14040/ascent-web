@@ -336,9 +336,7 @@ const lastSyncTs = {{ last_sync | default(0) }};  // unix ts of most recent Stra
   const rwLast = {{ (rwgps.last_sync or '') | tojson }};
   const rwSub  = document.getElementById('rw-changes-sub');
   if (rwSub) {
-    rwSub.textContent = rwLast
-      ? 'Changes since ' + new Date(rwLast).toLocaleString('en-US',{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'})
-      : 'Never synced — will import your whole library';
+    setRwgpsLastSync(rwLast);
     selectRwgps('changes');
     const params = new URLSearchParams(location.search);
     if (params.get('rwgps') === 'connected') {
@@ -402,6 +400,12 @@ function selectRwgps(mode) {
   });
 }
 
+function setRwgpsLastSync(iso) {
+  document.getElementById('rw-changes-sub').textContent = iso
+    ? 'Changes since ' + new Date(iso).toLocaleString('en-US',{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'})
+    : 'Never synced — will import your whole library';
+}
+
 function startRwgpsSync() {
   if (syncing) return;
   runSync('/rwgps/run-sync?mode=' + rwgpsMode, 'rwgpsSyncBtn');
@@ -443,6 +447,7 @@ function runSync(url, btnId) {
       document.getElementById('prog-bar').style.width = '100%';
       document.getElementById('prog-title').textContent = 'Sync complete';
       updateCounts(ev.imported, ev.skipped, ev.linked);
+      if (ev.last_sync) setRwgpsLastSync(ev.last_sync);
       document.getElementById('viewBtn').style.display = '';
       document.getElementById(btnId).disabled = false;
       syncing = false;
