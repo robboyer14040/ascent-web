@@ -111,3 +111,19 @@ def test_import_gpx_requires_auth(client):
         files={"file": ("ride.gpx", GPX_IMPORT.encode(), "application/gpx+xml")},
     )
     assert r.status_code == 401
+
+
+def test_fit_timestamps_are_read_as_utc(monkeypatch):
+    """fitparse hands back naive datetimes that are UTC; reading them as local
+    time shifted every FIT ride by the machine's UTC offset."""
+    import datetime as dt, os, time
+    from app.routers.fitgpx import _fit_unix
+    monkeypatch.setenv("TZ", "America/Los_Angeles")
+    time.tzset()
+    try:
+        naive = dt.datetime(2025, 4, 5, 17, 5, 43)
+        assert _fit_unix(naive) == int(dt.datetime(2025, 4, 5, 17, 5, 43,
+                                                   tzinfo=dt.timezone.utc).timestamp())
+    finally:
+        monkeypatch.delenv("TZ")
+        time.tzset()

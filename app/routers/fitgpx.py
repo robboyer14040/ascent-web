@@ -488,6 +488,15 @@ async def import_fit(request: Request, file: UploadFile = File(...)):
                           use_fit_fields=True)
 
 
+def _fit_unix(dt: datetime) -> int:
+    """FIT timestamps are UTC, but fitparse returns them as naive datetimes;
+    .timestamp() on a naive datetime assumes the server's local zone, which
+    shifted every time by the UTC offset on any machine not running in UTC."""
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return int(dt.timestamp())
+
+
 def parse_fit_bytes(data: bytes, filename: Optional[str]) -> tuple:
     """Parse a FIT file into (name, activity_type, start_unix, raw_pts).
 
@@ -513,7 +522,7 @@ def parse_fit_bytes(data: bytes, filename: Optional[str]) -> tuple:
                 activity_type = _FIT_SPORT_MAP.get(sport, sport.capitalize())
             elif field.name == "start_time" and field.value:
                 try:
-                    start_unix = int(field.value.timestamp())
+                    start_unix = _fit_unix(field.value)
                 except Exception:
                     pass
 
@@ -548,7 +557,7 @@ def parse_fit_bytes(data: bytes, filename: Optional[str]) -> tuple:
         ts = None
         if ts_val is not None:
             try:
-                ts = int(ts_val.timestamp())
+                ts = _fit_unix(ts_val)
             except Exception:
                 pass
 

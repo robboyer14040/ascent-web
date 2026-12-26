@@ -21,7 +21,7 @@ import asyncio
 import json
 import os
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional
 
 import httpx
@@ -91,6 +91,19 @@ def _start_and_offset(departed_at: Optional[str]) -> tuple:
         return None, 0
     off = dt.utcoffset()
     return int(dt.timestamp()), int(off.total_seconds()) if off else 0
+
+
+def ride_day(unix: Optional[int], offset_s: int = 0) -> str:
+    """'Dec 29, 2025' — the ride's local date, for sync log lines."""
+    if not unix:
+        return "(no date)"
+    return datetime.fromtimestamp(unix + (offset_s or 0), timezone.utc).strftime("%b %-d, %Y")
+
+
+def _activity_day(con, act_id: int) -> str:
+    row = con.execute("SELECT COALESCE(creation_time_override_s, creation_time_s), "
+                      "seconds_from_gmt_at_sync FROM activities WHERE id=?", (act_id,)).fetchone()
+    return ride_day(row[0], row[1]) if row else "(no date)"
 
 
 def _points_from_json(track_points: list) -> list:
@@ -203,10 +216,9 @@ async def import_trip(client: httpx.AsyncClient, db, token: str, user_id: int,
                 (user_id, trip_id)).fetchone())
         except sqlite3.OperationalError:
             pass  # table not created until the first delete
-        if blocked:
-            return "skipped", None, f"Trip {trip_id}: deleted in Ascent — skipped"
         existing = con.execute(
-            "SELECT id, name, local_name FROM activities WHERE user_id=? AND rwgps_trip_id=?",
+            "SELECT id, name, local_name, strava_activity_id FROM activities "
+            "WHERE user_id=? AND rwgps_trip_id=?",
             (user_id, trip_id)).fetchone()
     finally:
         con.close()
@@ -216,12 +228,19 @@ async def import_trip(client: httpx.AsyncClient, db, token: str, user_id: int,
         return "skipped", None, f"Trip {trip_id}: Ride with GPS returned {resp.status_code}"
     trip = resp.json().get("trip") or {}
     name = trip.get("name") or "Ride with GPS activity"
+    start_unix, tz_offset = _start_and_offset(trip.get("departed_at"))
+    day = ride_day(start_unix, tz_offset)
+    if blocked:
+        return "skipped", None, f"{day} · {name}: deleted in Ascent — skipped"
 
     if existing:
-        # Already here: follow a rename on RWGPS unless renamed locally.
-        act_id, cur_name, local_name = existing
-        if local_name or (cur_name or "") == name:
-            return "skipped", act_id, f"{name}: already in Ascent"
+        # Already here. Follow a rename on RWGPS only for an activity that is
+        # on RWGPS alone: one also on Strava keeps Strava's name (that is where
+        # rides get named; RWGPS often has only the device's "Morning Ride").
+        # A rename made in Ascent always wins.
+        act_id, cur_name, local_name, strava_id = existing
+        if strava_id or local_name or (cur_name or "") == name:
+            return "skipped", act_id, f"{day} · {cur_name or name}: already in Ascent"
         from app.strava_importer import patch_attributes_name
         con = sqlite3.connect(db.path, timeout=30)
         try:
@@ -232,9 +251,8 @@ async def import_trip(client: httpx.AsyncClient, db, token: str, user_id: int,
             con.commit()
         finally:
             con.close()
-        return "updated", act_id, f"{name}: renamed from {cur_name!r}"
+        return "updated", act_id, f"{day} · {name}: renamed from {cur_name!r}"
 
-    start_unix, tz_offset = _start_and_offset(trip.get("departed_at"))
     dist_mi = (trip.get("distance") or 0) * M_TO_MI
 
     if start_unix is not None:
@@ -244,12 +262,14 @@ async def import_trip(client: httpx.AsyncClient, db, token: str, user_id: int,
             if link_id:
                 con.execute("UPDATE activities SET rwgps_trip_id=? WHERE id=?", (trip_id, link_id))
                 con.commit()
+                link_name = con.execute("SELECT name FROM activities WHERE id=?",
+                                        (link_id,)).fetchone()[0] or name
         finally:
             con.close()
         if link_id:
             n = await import_photos(client, token, user_id, link_id, trip.get("photos"), db.path)
             extra = f", {n} photo{'s' if n != 1 else ''} added" if n else ""
-            return "linked", link_id, f"{name}: linked to the activity already in Ascent{extra}"
+            return "linked", link_id, f"{day} · {link_name}: linked to the activity already in Ascent{extra}"
 
     # New to Ascent: the original FIT file, else the JSON track points.
     fit_name = fit_type = None
@@ -265,7 +285,7 @@ async def import_trip(client: httpx.AsyncClient, db, token: str, user_id: int,
     if not raw_pts:
         raw_pts = _points_from_json(trip.get("track_points"))
     if not raw_pts:
-        return "skipped", None, f"{name}: no GPS data — skipped"
+        return "skipped", None, f"{day} · {name}: no GPS data — skipped"
     if start_unix is None:
         start_unix = raw_pts[0].get("ts") or 0
 
@@ -292,7 +312,7 @@ async def import_trip(client: httpx.AsyncClient, db, token: str, user_id: int,
     )
     n = await import_photos(client, token, user_id, act_id, trip.get("photos"), db.path)
     extra = f", {n} photo{'s' if n != 1 else ''}" if n else ""
-    return "imported", act_id, f"{name} ({st['dist_mi']:.1f} mi{extra})"
+    return "imported", act_id, f"{day} · {name} ({st['dist_mi']:.1f} mi{extra})"
 
 
 async def trip_exists(client: httpx.AsyncClient, token: Optional[str], trip_id) -> Optional[bool]:
@@ -320,10 +340,11 @@ async def delete_trip(db, user_id: int, trip_id: int) -> tuple:
         row = con.execute(
             "SELECT id, name, strava_activity_id FROM activities WHERE user_id=? AND rwgps_trip_id=?",
             (user_id, trip_id)).fetchone()
+        day = _activity_day(con, row[0]) if row else ""
     finally:
         con.close()
     if not row:
-        return "skipped", f"Trip {trip_id}: not in Ascent"
+        return "skipped", f"Trip {trip_id}: deleted on Ride with GPS, not in Ascent"
     act_id, name, strava_id = row
     if strava_id:
         try:
@@ -338,9 +359,9 @@ async def delete_trip(db, user_id: int, trip_id: int) -> tuple:
                 con.commit()
             finally:
                 con.close()
-            return "unlinked", f"{name}: deleted on Ride with GPS, kept (still on Strava)"
+            return "unlinked", f"{day} · {name}: deleted on Ride with GPS, kept (still on Strava)"
     db.delete_activities([act_id], user_id=user_id)
-    return "deleted", f"{name}: deleted (removed from Ride with GPS)"
+    return "deleted", f"{day} · {name}: deleted (removed from Ride with GPS)"
 
 
 def _latest_actions(items: list, rwgps_user_id) -> dict:

@@ -425,6 +425,15 @@ def get_photos_dir(db_path: str, strava_id: int) -> Path:
     return d
 
 
+def ride_day_local(start_date_local: Optional[str]) -> str:
+    """Strava's start_date_local ('2025-12-29T09:31:38Z', local time despite the
+    Z) → 'Dec 29, 2025', for sync log lines."""
+    try:
+        return datetime.strptime((start_date_local or "")[:10], "%Y-%m-%d").strftime("%b %-d, %Y")
+    except ValueError:
+        return "(no date)"
+
+
 def unlink_strava(con, activity_id: int, strava_id) -> None:
     """Detach an activity from Strava but keep it (it is still on another
     source). Removes the Strava id, Strava visibility and the Strava photos —
@@ -527,6 +536,7 @@ class StravaImporter:
 
     def __init__(self, db_path: str):
         self.db_path = db_path
+        self.last_was_link = False   # set by insert_activity_summary, for the sync log
 
     def _connect(self):
         con = sqlite3.connect(self.db_path, timeout=30)
@@ -664,11 +674,21 @@ class StravaImporter:
             link_id = find_link_candidate(con, user_id, start_unix, dist_mi,
                                           "strava_activity_id")
             if link_id:
+                # Strava's name replaces the other source's (often a generic
+                # "Morning Ride"), unless the activity was renamed in Ascent.
+                row = con.execute("SELECT local_name, attributes_json FROM activities WHERE id=?",
+                                  (link_id,)).fetchone()
                 con.execute(
                     "UPDATE activities SET strava_activity_id=?, strava_visibility=? WHERE id=?",
                     (strava_id, act.get("visibility"), link_id))
+                if row and not row[0] and act.get("name"):
+                    con.execute("UPDATE activities SET name=?, attributes_json=? WHERE id=?",
+                                (act["name"], patch_attributes_name(row[1], act["name"]), link_id))
                 con.commit()
+                self.last_was_link = True
                 return link_id
+
+            self.last_was_link = False
 
             cur = con.execute("""
                 INSERT INTO activities (
@@ -786,6 +806,7 @@ class StravaImporter:
         headers      = {"Authorization": f"Bearer {access_token}"}
         page         = 1
         imported     = 0
+        linked       = 0     # matched an activity already in Ascent from Ride with GPS
         skipped      = 0
         updated      = 0
         errors       = 0
@@ -826,6 +847,7 @@ class StravaImporter:
 
                 for act in activities:
                     strava_id = act.get("id")
+                    day = ride_day_local(act.get("start_date_local"))
 
                     if strava_id in existing_ids:
                         skipped += 1
@@ -836,7 +858,7 @@ class StravaImporter:
                             updated += 1
                             yield {
                                 "type":     "progress",
-                                "msg":      f"Updated title: {renamed}",
+                                "msg":      f"{day} · Updated title: {renamed}",
                                 "imported": imported,
                                 "skipped":  skipped,
                             }
@@ -845,7 +867,7 @@ class StravaImporter:
                     name = act.get("name", "(unnamed)")
                     yield {
                         "type":     "progress",
-                        "msg":      f"Importing: {name}",
+                        "msg":      f"{day} · Importing: {name}",
                         "imported": imported,
                         "skipped":  skipped,
                     }
@@ -859,14 +881,19 @@ class StravaImporter:
                     try:
                         db_id = self.insert_activity_summary(act, gear_name=gear_name, user_id=user_id)
                         existing_ids.add(strava_id)
-                        imported += 1
+                        if self.last_was_link:
+                            linked += 1
+                        else:
+                            imported += 1
                         yield {
                             "type":       "imported",
-                            "msg":        f"✓ {name}",
+                            "msg":        (f"✓ {day} · {name}: linked to the Ride with GPS activity already in Ascent"
+                                           if self.last_was_link else f"✓ {day} · {name}"),
                             "db_id":      db_id,
                             "strava_id":  strava_id,
                             "imported":   imported,
                             "skipped":    skipped,
+                            **({"linked": linked} if linked else {}),
                         }
                     except Exception as e:
                         errors += 1
@@ -881,7 +908,9 @@ class StravaImporter:
 
         yield {
             "type":     "done",
-            "msg":      (f"Sync complete — {imported} imported, {skipped} already existed"
+            "msg":      (f"Sync complete — {imported} imported"
+                         + (f", {linked} linked to Ride with GPS activities" if linked else "")
+                         + f", {skipped} already existed"
                          + (f", {updated} title{'s' if updated != 1 else ''} updated" if updated else "")
                          + (f", {errors} errors" if errors else "")
                          + ". GPS tracks load automatically when you view each activity."),
@@ -889,6 +918,7 @@ class StravaImporter:
             "skipped":  skipped,
             "updated":  updated,
             "errors":   errors,
+            **({"linked": linked} if linked else {}),
         }
 
 

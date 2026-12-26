@@ -54,6 +54,9 @@ class _Resp:
     def json(self):
         return self._payload
 
+    def raise_for_status(self):
+        return None
+
 
 @pytest.fixture
 def routes(monkeypatch):
@@ -367,7 +370,10 @@ def test_sync_page_has_separate_sections(authed_client, monkeypatch):
     monkeypatch.setenv("RWGPS_CLIENT_ID", "id")
     monkeypatch.setenv("RWGPS_CLIENT_SECRET", "sec")
     html = authed_client.get("/strava/sync").text
-    assert "<h1>Strava</h1>" in html and "<h1>Ride with GPS</h1>" in html
+    import re
+    titles = [re.sub(r"<[^>]+>|\s+", " ", t).strip()
+              for t in re.findall(r'<h1 class="src-title">(.*?)</h1>', html, re.S)]
+    assert titles == ["Strava", "Ride with GPS"]
     assert 'href="/rwgps/connect"' in html
 
 
@@ -408,3 +414,79 @@ def test_original_fit_file_is_preferred_over_json_points(test_db, rw_user, route
     _run(rwgps_importer.sync(test_db, rw_user, full=True))
     assert seen["data"] == b"FIT-BYTES"
     assert _row(test_db, "SELECT name, points_count FROM activities") == [("Coast loop", 7)]
+
+
+def test_resync_keeps_the_strava_name_of_a_linked_activity(test_db, rw_user, routes, add_activity):
+    """RWGPS often has only the device's 'Morning Ride'; the Strava title wins."""
+    aid = add_activity(user_id=rw_user, name="SC4A -> Alba", distance_mi=20.0, creation_time_s=START)
+    _set_strava(test_db, aid, 9001, rw_user)
+    test_db._con.execute("UPDATE activities SET rwgps_trip_id=501 WHERE id=?", (aid,))
+    test_db._con.commit()
+    _sync_feed(routes, [_item(501)])
+    routes["/trips/501.json"] = _Resp(200, {"trip": _trip(name="Morning Ride")})
+    events = _run(rwgps_importer.sync(test_db, rw_user, full=True))
+    assert _row(test_db, "SELECT name FROM activities WHERE id=?", (aid,)) == [("SC4A -> Alba",)]
+    assert events[-1]["msg"] == "Done — nothing new (1 unchanged or skipped)"
+
+
+def test_rwgps_rename_applies_to_rwgps_only_activity(test_db, rw_user, routes, add_activity):
+    aid = add_activity(user_id=rw_user, name="Morning Ride", distance_mi=20.0, creation_time_s=START)
+    test_db._con.execute("UPDATE activities SET rwgps_trip_id=501, source='rwgps' WHERE id=?", (aid,))
+    test_db._con.commit()
+    _sync_feed(routes, [_item(501, "updated")])
+    routes["/trips/501.json"] = _Resp(200, {"trip": _trip(name="Coast loop")})
+    _run(rwgps_importer.sync(test_db, rw_user))
+    assert _row(test_db, "SELECT name FROM activities WHERE id=?", (aid,)) == [("Coast loop",)]
+
+
+def test_strava_link_takes_the_strava_name(test_db, make_user, add_activity):
+    from app.strava_importer import StravaImporter
+    uid = make_user()
+    aid = add_activity(user_id=uid, name="Morning Ride", distance_mi=20.0, creation_time_s=START,
+                       attrs=["name", "Morning Ride"])
+    test_db._con.execute("UPDATE activities SET rwgps_trip_id=501, source='rwgps' WHERE id=?", (aid,))
+    test_db._con.commit()
+    act = {"id": 9001, "name": "Swanton Bonny Doon", "start_date": "2025-04-05T17:06:10Z",
+           "distance": 20.0 * 1609.344}
+    StravaImporter(test_db.path).insert_activity_summary(act, user_id=uid)
+    name, attrs = _row(test_db, "SELECT name, attributes_json FROM activities WHERE id=?", (aid,))[0]
+    assert name == "Swanton Bonny Doon"
+    assert json.loads(attrs)[1] == "Swanton Bonny Doon"
+
+
+def test_log_lines_show_date_and_the_ascent_name(test_db, rw_user, routes, add_activity):
+    aid = add_activity(user_id=rw_user, name="Swanton Bonny Doon", distance_mi=20.0,
+                       creation_time_s=START + 10)
+    _set_strava(test_db, aid, 9001, rw_user)
+    _sync_feed(routes, [_item(501)])
+    routes["/trips/501.json"] = _Resp(200, {"trip": _trip(name="Morning Ride")})
+    msgs = [e["msg"] for e in _run(rwgps_importer.sync(test_db, rw_user, full=True))]
+    assert "✓ Apr 5, 2025 · Swanton Bonny Doon: linked to the activity already in Ascent" in msgs
+    msgs = [e["msg"] for e in _run(rwgps_importer.sync(test_db, rw_user, full=True))]
+    assert "Apr 5, 2025 · Swanton Bonny Doon: already in Ascent" in msgs
+
+
+def test_strava_sync_reports_links_separately(test_db, make_user, add_activity, monkeypatch):
+    from app.strava_importer import StravaImporter
+    uid = make_user()
+    aid = add_activity(user_id=uid, name="Morning Ride", distance_mi=20.0, creation_time_s=START)
+    test_db._con.execute("UPDATE activities SET rwgps_trip_id=501, source='rwgps' WHERE id=?", (aid,))
+    test_db._con.commit()
+    feed = [{"id": 9001, "name": "Swanton Bonny Doon", "start_date": "2025-04-05T17:06:10Z",
+             "start_date_local": "2025-04-05T10:06:10Z", "distance": 20.0 * 1609.344}]
+
+    class _Client:
+        def __init__(self, *a, **k): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *a): return False
+        async def get(self, url, **kw):
+            page = (kw.get("params") or {}).get("page", 1)
+            return _Resp(200, feed if page == 1 else [])
+    import httpx
+    monkeypatch.setattr(httpx, "AsyncClient", _Client)
+
+    events = _run(StravaImporter(test_db.path).sync("tok", user_id=uid))
+    done = events[-1]
+    assert (done["imported"], done["linked"]) == (0, 1)
+    assert "✓ Apr 5, 2025 · Swanton Bonny Doon: linked to the Ride with GPS activity already in Ascent" \
+        in [e["msg"] for e in events]

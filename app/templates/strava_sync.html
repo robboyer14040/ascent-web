@@ -39,6 +39,7 @@ p:last-child{margin-bottom:0}
 .btn{display:inline-flex;align-items:center;gap:.5rem;padding:.55rem 1.1rem;border-radius:8px;font-size:.9rem;font-weight:600;cursor:pointer;border:none;text-decoration:none;transition:background .15s;white-space:nowrap}
 .btn-strava{background:#fc4c02;color:#fff}.btn-strava:hover{background:#e04402}
 .btn-rwgps{background:var(--accent-blue,#0a84ff);color:#fff}.btn-rwgps:hover{filter:brightness(.92)}
+.src-title{display:flex;align-items:center;gap:.6rem;margin-bottom:1rem}
 .src-note{font-size:.75rem;color:var(--muted);margin:.6rem 0 0;text-align:center}
 .btn-primary{background:var(--accent);color:#fff}.btn-primary:hover{background:#ea6c0a}
 .btn-ghost{background:transparent;border:1px solid var(--border2);color:var(--text)}.btn-ghost:hover{border-color:var(--accent);color:var(--accent)}
@@ -149,7 +150,10 @@ p:last-child{margin-bottom:0}
   </div>
 
   <div class="card">
-    <h1>Strava</h1>
+    <h1 class="src-title">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="#fc4c02" aria-hidden="true"><path d="M15.387 17.944l-2.089-4.116h-3.065L15.387 24l5.15-10.172h-3.066m-7.008-5.599l2.836 5.598h4.172L10.463 0l-7 13.828h4.169"/></svg>
+      Strava
+    </h1>
 
     {% if authorized %}
     <div class="status-row">
@@ -214,19 +218,27 @@ p:last-child{margin-bottom:0}
       Connect with Strava
     </a>
     {% endif %}
-  </div>
 
-  <div style="text-align:center;margin-bottom:.75rem">
-    <a href="https://www.strava.com" target="_blank" rel="noopener"
-       style="display:inline-flex;align-items:center;gap:6px;text-decoration:none;
-              color:#fc4c02;font-size:11px;font-weight:600;letter-spacing:.04em;opacity:.8">
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="#fc4c02"><path d="M15.387 17.944l-2.089-4.116h-3.065L15.387 24l5.15-10.172h-3.066m-7.008-5.599l2.836 5.598h4.172L10.463 0l-7 13.828h4.169"/></svg>
-      Powered by Strava
-    </a>
+    <div style="text-align:center;margin-top:1.25rem">
+      <a href="https://www.strava.com" target="_blank" rel="noopener"
+         style="display:inline-flex;align-items:center;gap:8px;text-decoration:none;
+                color:#fc4c02;font-size:14px;font-weight:600;letter-spacing:.04em;opacity:.9">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="#fc4c02"><path d="M15.387 17.944l-2.089-4.116h-3.065L15.387 24l5.15-10.172h-3.066m-7.008-5.599l2.836 5.598h4.172L10.463 0l-7 13.828h4.169"/></svg>
+        Powered by Strava
+      </a>
+    </div>
   </div>
 
   <div class="card" id="rwgps-card">
-    <h1>Ride with GPS</h1>
+    <h1 class="src-title">
+      <!-- Generic bicycle glyph, not the Ride with GPS logo -->
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#f26c1c" stroke-width="1.8"
+           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="5.5" cy="16.5" r="3.5"/><circle cx="18.5" cy="16.5" r="3.5"/>
+        <path d="M5.5 16.5l4-7h6l3 7M9.5 9.5l3 7h-7M15.5 9.5l-1.5-3h-2"/>
+      </svg>
+      Ride with GPS
+    </h1>
 
     {% if not rwgps.configured %}
     <div class="status-row">
@@ -458,7 +470,7 @@ function log(msg, cls) {
 }
 
 function updateCounts(i, s, linked) {
-  // Ride with GPS also reports rides linked to an activity already in Ascent.
+  // `linked` is sent only when rides matched an activity already in Ascent from the other source.
   document.getElementById('prog-counts').textContent = linked === undefined
     ? `${i} imported, ${s} already in DB`
     : `${i} imported, ${linked} linked, ${s} unchanged`;
