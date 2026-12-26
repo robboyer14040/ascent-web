@@ -295,6 +295,7 @@ p:last-child{margin-bottom:0}
 // ── State ─────────────────────────────────────────────────────────────────────
 let quickMode = 'recent';  // 'recent' | 'range' | 'all'
 let syncing   = false;
+let rwgpsMode = 'changes';  // Ride with GPS: 'changes' | 'full'
 const lastSyncTs = {{ last_sync | default(0) }};  // unix ts of most recent Strava-linked activity
 
 // ── Init ──────────────────────────────────────────────────────────────────────
@@ -381,8 +382,6 @@ function startSync() {
 }
 
 // ── Ride with GPS ─────────────────────────────────────────────────────────────
-let rwgpsMode = 'changes';  // 'changes' | 'full'
-
 function selectRwgps(mode) {
   rwgpsMode = mode;
   ['changes','full'].forEach(m => {
@@ -416,12 +415,12 @@ function runSync(url, btnId) {
       log(ev.msg, 'log-info');
     } else if (ev.type === 'progress') {
       log(ev.msg, 'log-info');
-      updateCounts(ev.imported || 0, ev.skipped || 0);
+      updateCounts(ev.imported || 0, ev.skipped || 0, ev.linked);
       barPct = Math.min(barPct + 2, 90);
       document.getElementById('prog-bar').style.width = barPct + '%';
     } else if (ev.type === 'imported') {
       log(ev.msg, 'log-ok');
-      updateCounts(ev.imported, ev.skipped);
+      updateCounts(ev.imported, ev.skipped, ev.linked);
       barPct = Math.min(barPct + 1, 95);
       document.getElementById('prog-bar').style.width = barPct + '%';
     } else if (ev.type === 'error') {
@@ -431,7 +430,7 @@ function runSync(url, btnId) {
       log(ev.msg, 'log-done');
       document.getElementById('prog-bar').style.width = '100%';
       document.getElementById('prog-title').textContent = 'Sync complete';
-      updateCounts(ev.imported, ev.skipped);
+      updateCounts(ev.imported, ev.skipped, ev.linked);
       document.getElementById('viewBtn').style.display = '';
       document.getElementById(btnId).disabled = false;
       syncing = false;
@@ -458,9 +457,11 @@ function log(msg, cls) {
   el.scrollTop = el.scrollHeight;
 }
 
-function updateCounts(i, s) {
-  document.getElementById('prog-counts').textContent =
-    `${i} imported, ${s} already in DB`;
+function updateCounts(i, s, linked) {
+  // Ride with GPS also reports rides linked to an activity already in Ascent.
+  document.getElementById('prog-counts').textContent = linked === undefined
+    ? `${i} imported, ${s} already in DB`
+    : `${i} imported, ${linked} linked, ${s} unchanged`;
 }
 </script>
 {% include '_about.html' %}

@@ -389,8 +389,8 @@ async def _sync(db, user_id: int, full: bool):
         msg = "Done — " + (", ".join(parts) if parts else "nothing new")
         if counts["skipped"]:
             msg += f" ({counts['skipped']} unchanged or skipped)"
-        return {"type": "done", "msg": msg, "imported": counts["imported"] + counts["linked"],
-                "skipped": counts["skipped"]}
+        return {"type": "done", "msg": msg, "imported": counts["imported"],
+                "linked": counts["linked"], "skipped": counts["skipped"]}
 
     async with httpx.AsyncClient(timeout=60, follow_redirects=True) as client:
         try:
@@ -429,7 +429,8 @@ async def _sync(db, user_id: int, full: bool):
             ev_type = "imported" if outcome in ("imported", "linked", "updated", "deleted", "unlinked") \
                       else "progress"
             yield {"type": ev_type, "msg": ("✓ " if ev_type == "imported" else "") + msg,
-                   "imported": counts["imported"] + counts["linked"], "skipped": counts["skipped"]}
+                   "imported": counts["imported"], "linked": counts["linked"],
+                   "skipped": counts["skipped"]}
 
     # Advance the cursor only when every item went through, so a failed one is
     # retried next time (re-processing is harmless: imports are idempotent).

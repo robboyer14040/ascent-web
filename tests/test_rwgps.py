@@ -166,6 +166,7 @@ def test_trip_matching_a_strava_activity_is_linked_not_duplicated(
     events = _run(rwgps_importer.sync(test_db, rw_user, full=True))
 
     assert any("linked" in e.get("msg", "") for e in events)
+    assert (events[-1]["imported"], events[-1]["linked"]) == (0, 1)
     rows = _row(test_db, "SELECT id, strava_activity_id, rwgps_trip_id, source FROM activities "
                          "WHERE user_id=?", (rw_user,))
     assert rows == [(aid, 9001, 501, "strava")]          # one activity, both ids
