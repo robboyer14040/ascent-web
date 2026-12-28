@@ -3201,8 +3201,11 @@ async def tour_share_activity(token: str, activity_id: int):
                 act["notes"] = desc
             else:
                 _no_strava_desc.add(activity_id)
+        # The third-person copy: a share link's viewer is not the rider.
+        from app.routers.api import _ensure_summary_table
+        _ensure_summary_table(con)
         ai_row = con.execute(
-            "SELECT summary FROM activity_ai_summaries WHERE activity_id=?", (activity_id,)
+            "SELECT summary_other FROM activity_ai_summaries WHERE activity_id=?", (activity_id,)
         ).fetchone()
         return JSONResponse({
             "id":                    act["id"],

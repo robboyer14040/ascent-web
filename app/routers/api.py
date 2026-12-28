@@ -415,6 +415,11 @@ def _ensure_summary_table(con):
             created_at  INTEGER NOT NULL
         )
     """)
+    # summary is written to the owner ("you"); summary_other names the rider,
+    # for everyone else who can see the activity.
+    cols = {r[1] for r in con.execute("PRAGMA table_info(activity_ai_summaries)")}
+    if "summary_other" not in cols:
+        con.execute("ALTER TABLE activity_ai_summaries ADD COLUMN summary_other TEXT")
     con.commit()
 
 def _act_stats_str(a: dict) -> str:
@@ -454,7 +459,9 @@ async def activity_ai_summary(activity_id: int, request: Request, model: str = "
     if not api_key:
         raise HTTPException(503, "No Anthropic API key configured")
 
-    is_owner   = act.get("user_id") == uid
+    owner_id   = act.get("user_id")
+    is_owner   = owner_id == uid
+    column     = "summary" if is_owner else "summary_other"
     safe_model = model if model in _VALID_SUMMARY_MODELS else "claude-haiku-4-5-20251001"
 
     # ── Check persistent cache ────────────────────────────────────────────────
@@ -462,19 +469,17 @@ async def activity_ai_summary(activity_id: int, request: Request, model: str = "
     try:
         _ensure_summary_table(con)
         cached = con.execute(
-            "SELECT summary FROM activity_ai_summaries WHERE activity_id = ?",
+            f"SELECT {column} FROM activity_ai_summaries WHERE activity_id = ?",
             (activity_id,)
         ).fetchone()
-        if cached and not refresh:
+        # Only the owner may regenerate; anyone else gets the saved copy.
+        if cached and cached[0] and (not refresh or not is_owner):
             con.close()
             return {"summary": cached[0], "cached": True}
     except Exception:
         pass
 
-    # ── Not the owner — return nothing rather than generating ─────────────────
-    if not is_owner:
-        con.close()
-        raise HTTPException(403, "Summary not available")
+    rider_name = None if is_owner else ((db.get_user(owner_id) or {}).get("username") or None)
 
     # ── Activity base info ────────────────────────────────────────────────────
     act_start = act.get("start_time") or 0
@@ -486,7 +491,7 @@ async def activity_ai_summary(activity_id: int, request: Request, model: str = "
     goal_text = None
     act_date_str = datetime.utcfromtimestamp(act_start).strftime("%Y-%m-%d") if act_start else None
     try:
-        if act_date_str:
+        if act_date_str and is_owner:
             act_date = datetime.strptime(act_date_str, "%Y-%m-%d")
             # 6-month cutoff: roughly 183 days
             from datetime import timedelta
@@ -513,7 +518,7 @@ async def activity_ai_summary(activity_id: int, request: Request, model: str = "
                FROM activities
                WHERE user_id = ? AND start_time < ? AND activity_type = ?
                ORDER BY start_time DESC LIMIT 8""",
-            (uid, act_start, act_type)
+            (owner_id, act_start, act_type)
         ).fetchall()
         for r in rows:
             name, dist, atime, climb, hr, spd = r
@@ -552,10 +557,10 @@ async def activity_ai_summary(activity_id: int, request: Request, model: str = "
     type_hint_clause = f" ({type_hint})" if type_hint else ""
 
     if goal_text:
-        goal_clause = f"\nAthlete's upcoming training goal: {goal_text}."
+        goal_clause = f"\nYour reader's own upcoming training goal: {goal_text}."
         goal_instruction = (
-            "Briefly note how this activity relates to the athlete's training goal "
-            "if relevant. "
+            "Briefly note how this activity relates to their training goal "
+            "(\"your goal\") if relevant. "
         )
     else:
         goal_clause = ""
@@ -563,7 +568,26 @@ async def activity_ai_summary(activity_id: int, request: Request, model: str = "
             "Highlight any performance standouts — e.g. distance, climb, pace, or HR records. "
         )
 
+    if is_owner:
+        voice = (
+            "You are writing directly to the athlete who did this activity; they are "
+            "the one reading it. Address them in the second person (\"you\", \"your\") "
+            "and never refer to them by name or as he/she/they. Any people named in "
+            "the activity title are companions who came along, not the athlete — the "
+            "stats and goal below belong to the reader, not to them.\n"
+        )
+    else:
+        rider = rider_name or "the rider"
+        voice = (
+            f"This activity was done by {rider}; the reader is someone else looking at "
+            f"it. Write in the third person about {rider}, by name. Their gender is "
+            "unknown, so never use he/she — repeat the name or use they/their. Any other "
+            f"people named in the activity title are companions, not {rider} — the stats "
+            f"below belong to {rider}.\n"
+        )
+
     prompt = (
+        voice +
         f"Write a 1–2 sentence summary of this {act_type or 'activity'}{type_hint_clause}.\n"
         f"Name: \"{act.get('name', 'Unnamed')}\". Stats: {stats_str}."
         f"{goal_clause}{recent_clause}\n"
@@ -599,8 +623,13 @@ async def activity_ai_summary(activity_id: int, request: Request, model: str = "
         con2 = sqlite3.connect(db.path, timeout=10)
         _ensure_summary_table(con2)
         con2.execute(
-            "INSERT OR REPLACE INTO activity_ai_summaries (activity_id, summary, model, created_at) VALUES (?,?,?,?)",
-            (activity_id, summary, safe_model, int(_time.time()))
+            "INSERT INTO activity_ai_summaries (activity_id, summary, model, created_at) "
+            "VALUES (?,'',?,?) ON CONFLICT(activity_id) DO NOTHING",
+            (activity_id, safe_model, int(_time.time()))
+        )
+        con2.execute(
+            f"UPDATE activity_ai_summaries SET {column}=?, model=?, created_at=? WHERE activity_id=?",
+            (summary, safe_model, int(_time.time()), activity_id)
         )
         con2.commit()
         con2.close()

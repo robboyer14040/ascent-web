@@ -194,11 +194,11 @@ async def activity_share_data(token: str):
         "notes", "strava_activity_id", "points_count", "points_saved",
     ]
     activity = {k: act.get(k) for k in safe_fields}
-    # AI summary (cached only — same table the owner's activity detail / tour share read).
+    # AI summary (cached only): the third-person copy, since a link's viewer is not the rider.
     con = sqlite3.connect(db_getter().path, timeout=10)
     try:
         ai_row = con.execute(
-            "SELECT summary FROM activity_ai_summaries WHERE activity_id = ?", (activity_id,)
+            "SELECT summary_other FROM activity_ai_summaries WHERE activity_id = ?", (activity_id,)
         ).fetchone()
     except sqlite3.OperationalError:
         ai_row = None

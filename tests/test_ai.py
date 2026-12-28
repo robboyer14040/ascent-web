@@ -707,3 +707,69 @@ def test_older_model_gets_anchor_folded_into_user_turn(test_db, make_user):
     # No thinking/effort params for older models.
     from app.routers.coach import _model_kwargs
     assert _model_kwargs("claude-haiku-4-5") == {}
+
+
+
+def _capture_summary_prompts(monkeypatch):
+    """Stub the Claude call in the activity-summary route; returns the prompts sent."""
+    import httpx
+    sent = []
+
+    class _Resp:
+        status_code = 200
+        def json(self):
+            return ANTHROPIC_MESSAGE_RESPONSE
+
+    class _Client:
+        def __init__(self, *a, **k): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *exc): pass
+        async def post(self, url, headers=None, json=None):
+            sent.append(json["messages"][0]["content"])
+            return _Resp()
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    monkeypatch.setattr(httpx, "AsyncClient", _Client)
+    return sent
+
+
+def test_activity_ai_summary_addresses_the_owner_as_you(
+        authed_client, add_activity, monkeypatch):
+    """A title like "Coastal with Matt" must not make Matt the athlete: the
+    owner's summary says "you", and treats Matt as a companion."""
+    sent = _capture_summary_prompts(monkeypatch)
+    aid = add_activity(user_id=authed_client.user_id, name="Coastal with Matt")
+    assert authed_client.get(f"/api/activities/{aid}/ai-summary").status_code == 200
+    assert "second person" in sent[0] and '"you"' in sent[0]
+    assert "companions" in sent[0] and "not the athlete" in sent[0]
+
+
+def test_activity_ai_summary_names_the_rider_for_other_viewers(
+        client, test_db, make_user, add_activity, monkeypatch):
+    """Someone viewing a shared ride gets a third-person summary naming the
+    rider, without the rider's private coach goal, saved apart from the
+    owner's "you" copy."""
+    from app.auth import create_session_token, SESSION_COOKIE
+    sent = _capture_summary_prompts(monkeypatch)
+    owner = make_user(username="Kim")
+    viewer = make_user(username="Rob")
+    test_db._con.execute("UPDATE users SET share_activities=1 WHERE id=?", (owner,))
+    test_db._con.execute(
+        "CREATE TABLE IF NOT EXISTS coach_goals (id INTEGER PRIMARY KEY, goal_text TEXT, "
+        "user_id INTEGER, target_date TEXT, created_at INTEGER, archived INTEGER DEFAULT 0)")
+    test_db._con.execute("INSERT INTO coach_goals (goal_text, user_id, target_date) "
+                         "VALUES ('Six climbs of Alpe d''Huez', ?, '2024-02-01')", (owner,))
+    test_db._con.commit()
+    aid = add_activity(user_id=owner, name="Coastal with Rob")
+
+    client.cookies.set(SESSION_COOKIE, create_session_token(viewer))
+    assert client.get(f"/api/activities/{aid}/ai-summary").status_code == 200
+    assert "done by Kim" in sent[0] and "third person" in sent[0]
+    assert "Alpe" not in sent[0] and "second person" not in sent[0]
+
+    client.cookies.set(SESSION_COOKIE, create_session_token(owner))
+    assert client.get(f"/api/activities/{aid}/ai-summary").status_code == 200
+    assert len(sent) == 2 and "second person" in sent[1] and "Alpe" in sent[1]
+    row = test_db._con.execute("SELECT summary, summary_other FROM activity_ai_summaries "
+                               "WHERE activity_id=?", (aid,)).fetchone()
+    assert row[0] and row[1]

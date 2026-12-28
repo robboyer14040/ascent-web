@@ -912,8 +912,8 @@ def test_activity_reads_follow_the_sharing_setting(client, make_user, add_activi
     owner, peer = make_user(), make_user()
     aid = add_activity(user_id=owner, name="Private", points=TRACK)
     test_db._con.execute("CREATE TABLE IF NOT EXISTS activity_ai_summaries "
-                         "(activity_id INTEGER PRIMARY KEY, summary TEXT)")
-    test_db._con.execute("INSERT INTO activity_ai_summaries VALUES (?, 'Summary')", (aid,))
+                         "(activity_id INTEGER PRIMARY KEY, summary TEXT, summary_other TEXT)")
+    test_db._con.execute("INSERT INTO activity_ai_summaries VALUES (?, 'Summary', 'Other')", (aid,))
     test_db._con.commit()
     url = path.format(aid=aid)
     assert client.get(url).status_code == 401
